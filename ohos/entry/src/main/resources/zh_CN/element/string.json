@@ -15,6 +15,22 @@
     {
       "name": "pasteboard_permission_reason",
       "value": "用于从剪贴板导入配置链接与访问控制列表。"
+    },
+    {
+      "name": "widget_display_name",
+      "value": "Bettbox 保活"
+    },
+    {
+      "name": "widget_desc",
+      "value": "不需要添加至桌面或负一屏。进入此页面直接退出即可。"
+    },
+    {
+      "name": "KeepAliveAbility_desc",
+      "value": "保活替身"
+    },
+    {
+      "name": "KeepAliveAbility_label",
+      "value": "Bettbox"
     }
   ]
 }

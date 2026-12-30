@@ -1,0 +1,1 @@
+{"forms":[{"colorMode":"auto","defaultDimension":"1*2","description":"$string:widget_desc","displayName":"$string:widget_display_name","isDynamic":true,"name":"KeepAliveWidget","scheduledUpdateTime":"10:30","src":"./ets/widget/WidgetCard.ets","supportDimensions":["1*2"],"updateDuration":1,"updateEnabled":false,"window":{"autoDesignWidth":true,"designWidth":720}}]}

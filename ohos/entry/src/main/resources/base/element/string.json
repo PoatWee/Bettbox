@@ -15,6 +15,22 @@
     {
       "name": "pasteboard_permission_reason",
       "value": "Used to import profile links and access control lists from the clipboard."
+    },
+    {
+      "name": "widget_display_name",
+      "value": "Bettbox KeepAlive"
+    },
+    {
+      "name": "widget_desc",
+      "value": "No need to add to home screen or negative screen. Just exit this page."
+    },
+    {
+      "name": "KeepAliveAbility_desc",
+      "value": "Keep-alive surrogate"
+    },
+    {
+      "name": "KeepAliveAbility_label",
+      "value": "Bettbox"
     }
   ]
 }

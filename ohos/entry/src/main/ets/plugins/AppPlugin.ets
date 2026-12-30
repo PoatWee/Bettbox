@@ -18,6 +18,8 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { BusinessError, deviceInfo } from '@kit.BasicServicesKit';
 import commonEventManager from '@ohos.commonEventManager';
 import { fileIo as fs, picker } from '@kit.CoreFileKit';
+import { formProvider } from '@kit.FormKit';
+import KeepAliveAbility, { EVENT_KEEPALIVE_STOP } from '../keepalive/KeepAliveAbility';
 
 const DOMAIN = 0x0001;
 const TAG = 'AppPlugin';
@@ -153,6 +155,8 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
   // 强制暂停），随 audioPlayback 模式长时任务启停；PCM 为 rawfile WAV 解出的数据段
   /** 长时任务是否「应该」在运行（Dart 按 VPN 状态设置）；系统取消后据此自动重申请 */
   private static keepAliveDesired: boolean = false;
+  /** 用户是否开启「从最近任务中隐藏」（Dart hidden 设置经 updateExcludeFromRecents 同步） */
+  private static excludeFromRecents: boolean = false;
   /** 最近一次实际生效的模式（供 EntryAbility.onBackground 补申请时复用，避免改变用户所选类型） */
   private static keepAliveModesSnapshot: string[] = [];
   /** 最近一次申请的模式，重申请时沿用 */
@@ -402,9 +406,17 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
         result.success(this.getPackageInfo());
         break;
 
-      case 'updateExcludeFromRecents':
+      case 'updateExcludeFromRecents': {
+        const value = (call.argument('value') as boolean | undefined) ?? false;
+        AppPlugin.excludeFromRecents = value;
+        hilog.warn(DOMAIN, TAG, 'excludeFromRecents=%{public}s', `${value}`);
+        // VPN 已在运行且刚开启隐藏：立刻弹卡片预览拉起保活替身
+        if (value && AppPlugin.keepAliveDesired) {
+          this.openKeepAliveCardPreview();
+        }
         result.success(true);
         break;
+      }
 
       case 'initShortcuts':
         result.success(true);
@@ -623,6 +635,11 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
       this.syncDataTransferHeartbeat(effectiveModes, notificationId);
       this.registerContinuousTaskListeners();
       this.startKeepAliveWatchdog();
+      // 卡片保活：开启「从最近任务隐藏」时弹添加卡片预览，
+      // 预览渲染即拉起 KeepAliveAbility 替身独立持有长时任务
+      if (AppPlugin.excludeFromRecents) {
+        this.openKeepAliveCardPreview();
+      }
       result.success(true);
     } catch (err) {
       hilog.warn(DOMAIN, TAG, 'startBackgroundTask failed: %{public}s',
@@ -1165,6 +1182,25 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
     }
   }
 
+  /**
+   * 弹出系统「添加卡片」预览页拉起保活替身（借鉴 FlClash 鸿蒙版思路）。
+   * 预览渲染 WidgetCard 时 onAppear 即 postCardAction call KeepAliveAbility，
+   * 用户退出预览即可，无需真的添加卡片。替身已在运行则不重复弹。
+   */
+  private openKeepAliveCardPreview(): void {
+    if (!this.context || KeepAliveAbility.isRunning()) {
+      return;
+    }
+    formProvider.openFormManager(this.context, 'com.appshub.bettbox', 'entry',
+      'KeepAliveFormAbility', 'KeepAliveWidget')
+      .then(() => {
+        hilog.warn(DOMAIN, TAG, 'keep-alive card preview opened');
+      })
+      .catch((err: BusinessError) => {
+        hilog.warn(DOMAIN, TAG, 'openFormManager failed: %{public}s', JSON.stringify(err));
+      });
+  }
+
   private async stopBackgroundTask(result: MethodResult): Promise<void> {
     if (!this.context) {
       result.error('NO_CONTEXT', 'Context unavailable', null);
@@ -1188,6 +1224,13 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
       this.keepAliveReapplyBudget = KEEPALIVE_REAPPLY_BUDGET;
       AppPlugin.keepAliveDesired = false;
       this.stopKeepAliveWatchdog();
+      // 通知卡片保活替身自毁（VPN 已停，不再需要独立长时任务凭证）
+      commonEventManager.publish(EVENT_KEEPALIVE_STOP, {}, (err: BusinessError) => {
+        if (err) {
+          hilog.info(DOMAIN, TAG, 'publish keepalive stop skipped: %{public}s',
+            JSON.stringify(err));
+        }
+      });
       result.success(true);
     } catch (err) {
       hilog.warn(DOMAIN, TAG, 'stopBackgroundTask failed: %{public}s',

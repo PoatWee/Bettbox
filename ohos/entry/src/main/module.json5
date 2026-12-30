@@ -59,9 +59,40 @@
             ]
           }
         ]
+      },
+      {
+        // 卡片保活替身：不导出、无界面，由服务卡片预览渲染时经
+        // postCardAction call 拉起，独立持有 taskKeeping 长时任务，
+        // 使主界面从最近任务划掉后 VPN 仍存活。见 ets/keepalive/KeepAliveAbility.ets。
+        "name": "KeepAliveAbility",
+        "srcEntry": "./ets/keepalive/KeepAliveAbility.ets",
+        "description": "$string:KeepAliveAbility_desc",
+        "icon": "$media:layered_image",
+        "label": "$string:KeepAliveAbility_label",
+        "exported": false,
+        "excludeFromMissions": true,
+        "backgroundModes": [
+          "taskKeeping"
+        ]
       }
     ],
     "extensionAbilities": [
+      {
+        // 服务卡片扩展：卡片预览渲染即拉起 KeepAliveAbility，
+        // 用户无需真的添加卡片到桌面/负一屏。见 ets/widget/WidgetCard.ets。
+        "name": "KeepAliveFormAbility",
+        "srcEntry": "./ets/formability/KeepAliveFormAbility.ets",
+        "type": "form",
+        "description": "$string:widget_desc",
+        "icon": "$media:icon",
+        "label": "$string:EntryAbility_label",
+        "metadata": [
+          {
+            "name": "ohos.extension.form",
+            "resource": "$profile:form_config"
+          }
+        ]
+      },
       {
         "name": "BettboxVpnAbility",
         "srcEntry": "./ets/vpnability/BettboxVpnAbility.ets",

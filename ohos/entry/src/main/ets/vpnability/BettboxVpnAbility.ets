@@ -11,11 +11,11 @@ import { process } from '@kit.ArkTS';
 
 const DOMAIN = 0x0001;
 const TAG = 'BettboxVpnAbility';
-const SELF_BUNDLE = 'com.appshub.bettbox';
+const SELF_BUNDLE = 'com.appshub.bettboxxx';
 
-export const EVENT_VPN_TUN_CREATED = 'com.appshub.bettbox.VPN_TUN_CREATED';
-export const EVENT_VPN_START_FAILED = 'com.appshub.bettbox.VPN_START_FAILED';
-export const EVENT_VPN_STOPPED = 'com.appshub.bettbox.VPN_STOPPED';
+export const EVENT_VPN_TUN_CREATED = 'com.appshub.bettboxxx.VPN_TUN_CREATED';
+export const EVENT_VPN_START_FAILED = 'com.appshub.bettboxxx.VPN_START_FAILED';
+export const EVENT_VPN_STOPPED = 'com.appshub.bettboxxx.VPN_STOPPED';
 
 /**
  * vNIC 的 MTU 合法区间。官方 `@ohos.net.vpnExtension.VpnConfig.mtu` 声明为 [576,1500]，
@@ -190,7 +190,7 @@ export default class BettboxVpnAbility extends VpnExtensionAbility {
       }
 
       commonEventManager.publish(EVENT_VPN_TUN_CREATED, {
-        bundleName: 'com.appshub.bettbox',
+        bundleName: 'com.appshub.bettboxxx',
         code: tunFd,
         data: tunFd.toString(),
         parameters: this.sessionParams()
@@ -393,7 +393,7 @@ export default class BettboxVpnAbility extends VpnExtensionAbility {
   /** 通知宿主启动失败（带上错误信息，Dart 侧据此提示并回滚连接状态） */
   private publishStartFailed(message: string): void {
     commonEventManager.publish(EVENT_VPN_START_FAILED, {
-      bundleName: 'com.appshub.bettbox',
+      bundleName: 'com.appshub.bettboxxx',
       code: -1,
       data: message,
       parameters: this.sessionParams()
@@ -416,7 +416,7 @@ export default class BettboxVpnAbility extends VpnExtensionAbility {
       this.vpnConnection = null;
     }
     commonEventManager.publish(EVENT_VPN_STOPPED, {
-      bundleName: 'com.appshub.bettbox',
+      bundleName: 'com.appshub.bettboxxx',
       code: 0,
       data: 'STOPPED',
       parameters: this.sessionParams()

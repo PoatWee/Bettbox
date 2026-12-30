@@ -69,6 +69,8 @@ jobs:
             git clone --branch "$FLUTTER_OHOS_BRANCH" --depth 1 "$FLUTTER_OHOS_REPO" ~/tools/flutter_ohos
           fi
           git config --global --add safe.directory ~/tools/flutter_ohos
+          git -C ~/tools/flutter_ohos tag 3.50.0 HEAD 2>/dev/null || true
+          rm -f ~/tools/flutter_ohos/bin/cache/flutter.version.json
           echo "$HOME/tools/flutter_ohos/bin" >> "$GITHUB_PATH"
         timeout-minutes: 20
 

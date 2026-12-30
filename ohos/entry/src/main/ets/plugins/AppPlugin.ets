@@ -28,7 +28,7 @@ const TAG = 'AppPlugin';
 const KEEP_ALIVE_VOLUME = 0.03;
 
 /** 状态栏托盘菜单动作的内部事件（StatusBarTray 发布，AppPlugin 订阅后转发 Dart） */
-const EVENT_TRAY_ACTION = 'com.appshub.bettbox.TRAY_ACTION';
+const EVENT_TRAY_ACTION = 'com.appshub.bettboxxx.TRAY_ACTION';
 
 /** 长时任务模式名（与 module.json5 的 backgroundModes 取值一一对应） */
 const MODE_DATA_TRANSFER = 'dataTransfer';
@@ -193,7 +193,7 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
   /** dataTransfer 进度值（严格循环在 1..99，不置 100 以避免触发完成态提示） */
   private dataTransferProgress: number = 1;
   /** 保活通知标题 */
-  private keepAliveTitle: string = 'Bettbox';
+  private keepAliveTitle: string = 'Bettboxxx';
 
   private keepAliveRenderer: audio.AudioRenderer | null = null;
   private keepAliveSession: avSession.AVSession | null = null;
@@ -351,7 +351,7 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
         bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_APPLICATION
       );
       return {
-        appName: info.appInfo?.label ?? 'Bettbox',
+        appName: info.appInfo?.label ?? 'Bettboxxx',
         packageName: info.name,
         version: info.versionName,
         buildNumber: info.versionCode.toString()
@@ -359,8 +359,8 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
     } catch (err) {
       hilog.warn(DOMAIN, TAG, 'getPackageInfo failed: %{public}s', JSON.stringify(err));
       return {
-        appName: 'Bettbox',
-        packageName: 'com.appshub.bettbox',
+        appName: 'Bettboxxx',
+        packageName: 'com.appshub.bettboxxx',
         version: '',
         buildNumber: ''
       };
@@ -372,7 +372,7 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
     try {
       this.traySubscriber = await commonEventManager.createSubscriber({
         events: [EVENT_TRAY_ACTION],
-        publisherBundleName: 'com.appshub.bettbox'
+        publisherBundleName: 'com.appshub.bettboxxx'
       });
       commonEventManager.subscribe(
         this.traySubscriber,
@@ -817,7 +817,7 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
       return;
     }
     this.dataTransferProgress = (this.dataTransferProgress % 99) + 1;
-    const title = this.keepAliveTitle || 'Bettbox';
+    const title = this.keepAliveTitle || 'Bettboxxx';
     const templateData: Record<string, Object> = {
       'title': title,
       'fileName': 'VPN',
@@ -1229,7 +1229,7 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
     }
     try {
       const want: Want = {
-        bundleName: 'com.appshub.bettbox',
+        bundleName: 'com.appshub.bettboxxx',
         abilityName: 'KeepAliveFormAbility',
         parameters: {
           'ohos.extra.param.key.form_dimension': 1,
@@ -1311,8 +1311,8 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
       const session = await avSession.createAVSession(ctx, 'BettboxKeepAlive', 'audio');
       await session.setAVMetadata({
         assetId: 'bettbox_keepalive',
-        title: title || 'Bettbox',
-        artist: 'Bettbox'
+        title: title || 'Bettboxxx',
+        artist: 'Bettboxxx'
       });
       await session.setAVPlaybackState({
         state: avSession.PlaybackState.PLAYBACK_STATE_PLAY

@@ -69,6 +69,8 @@
         "description": "$string:KeepAliveAbility_desc",
         "icon": "$media:layered_image",
         "label": "$string:KeepAliveAbility_label",
+        "startWindowIcon": "$media:icon_startwindow",
+        "startWindowBackground": "$color:start_window_background",
         "exported": false,
         "excludeFromMissions": true,
         "backgroundModes": [

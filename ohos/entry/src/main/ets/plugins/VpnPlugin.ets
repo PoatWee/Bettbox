@@ -59,7 +59,7 @@ export default class VpnPlugin implements FlutterPlugin, MethodCallHandler {
     try {
       this.statusSubscriber = await commonEventManager.createSubscriber({
         events: [EVENT_VPN_STOPPED],
-        publisherBundleName: 'com.appshub.bettbox'
+        publisherBundleName: 'com.appshub.bettboxxx'
       });
       commonEventManager.subscribe(
         this.statusSubscriber,
@@ -214,7 +214,7 @@ export default class VpnPlugin implements FlutterPlugin, MethodCallHandler {
     try {
       const subscriber = await commonEventManager.createSubscriber({
         events: [EVENT_VPN_TUN_CREATED, EVENT_VPN_START_FAILED],
-        publisherBundleName: 'com.appshub.bettbox'
+        publisherBundleName: 'com.appshub.bettboxxx'
       });
 
       const tunPromise = new Promise<number>((resolve, reject) => {
@@ -255,7 +255,7 @@ export default class VpnPlugin implements FlutterPlugin, MethodCallHandler {
       });
 
       const want: Want = {
-        bundleName: 'com.appshub.bettbox',
+        bundleName: 'com.appshub.bettboxxx',
         abilityName: 'BettboxVpnAbility',
         parameters: {
           'vpnConfig': configStr,
@@ -303,7 +303,7 @@ export default class VpnPlugin implements FlutterPlugin, MethodCallHandler {
     this.isStoppingVpn = true;
     this.activeSessionId = '';
     const want: Want = {
-      bundleName: 'com.appshub.bettbox',
+      bundleName: 'com.appshub.bettboxxx',
       abilityName: 'BettboxVpnAbility'
     };
     try {

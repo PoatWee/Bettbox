@@ -86,7 +86,9 @@ jobs:
           ls "$OHOS_NDK_HOME" || true
 
       - name: Fetch bundled assets
-        run: dart run setup.dart assets --force
+        run: |
+          flutter pub get
+          dart run setup.dart assets --force
         timeout-minutes: 20
 
       - name: Build unsigned HAP

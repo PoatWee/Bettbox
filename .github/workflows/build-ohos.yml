@@ -98,13 +98,13 @@ jobs:
           git config --global http.postBuffer 524288000
           git config --global http.version HTTP/1.1
           git config --global core.compression 0
-          for attempt in 1 2 3 4 5; do
+          for attempt in 1 2 3; do
             if python3 scripts/build_ohos.py; then
               echo "build succeeded on attempt $attempt"; break
             fi
             echo "::warning::build attempt $attempt failed, retrying in 20s..."
             sleep 20
-            if [ "$attempt" = 5 ]; then exit 1; fi
+            if [ "$attempt" = 3 ]; then exit 1; fi
           done
         timeout-minutes: 90
 

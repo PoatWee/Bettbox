@@ -1192,7 +1192,16 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
       return;
     }
     try {
-      formProvider.openFormManager(this.context);
+      const want: Want = {
+        bundleName: 'com.appshub.bettbox',
+        abilityName: 'KeepAliveFormAbility',
+        parameters: {
+          'ohos.extra.param.key.form_dimension': 1,
+          'ohos.extra.param.key.form_name': 'KeepAliveWidget',
+          'ohos.extra.param.key.module_name': 'entry'
+        }
+      };
+      formProvider.openFormManager(want);
       hilog.warn(DOMAIN, TAG, 'keep-alive card preview opened');
     } catch (err) {
       hilog.warn(DOMAIN, TAG, 'openFormManager failed: %{public}s', JSON.stringify(err));

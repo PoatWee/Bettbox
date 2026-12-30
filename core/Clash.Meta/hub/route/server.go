@@ -3,6 +3,7 @@ package route
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"crypto/subtle"
 	"encoding/json"
 	"net"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -37,6 +39,16 @@ var (
 	tlsServer  *http.Server
 	unixServer *http.Server
 	pipeServer *http.Server
+
+	// serverMu 串行化外部控制器重建：ApplyConfig 可被连续调用
+	// （启动/重启内核/切配置），旧实现每次 go start() 并发抢绑同一端口，
+	// 后到者报 address already in use。监听器显式持有，关闭后才重绑。
+	serverMu       sync.Mutex
+	httpListener   net.Listener
+	tlsListener    net.Listener
+	unixListener   net.Listener
+	pipeListener   net.Listener
+	currentCfgKey  string
 
 	embedMode = false
 )
@@ -90,12 +102,38 @@ func (c Cors) Apply(r chi.Router) {
 }
 
 func ReCreateServer(cfg *Config) {
-	go start(cfg)
-	go startTLS(cfg)
-	go startUnix(cfg)
-	if inbound.SupportNamedPipe {
-		go startPipe(cfg)
+	go func() {
+		serverMu.Lock()
+		defer serverMu.Unlock()
+		key := fmt.Sprintf("%#v", *cfg)
+		if key == currentCfgKey && (cfg.Addr == "" || httpServer != nil) {
+			return
+		}
+		currentCfgKey = key
+		start(cfg)
+		startTLS(cfg)
+		startUnix(cfg)
+		if inbound.SupportNamedPipe {
+			startPipe(cfg)
+		}
+	}()
+}
+
+// listenWithRetry 旧监听器关闭后端口释放可能滞后，短暂重试避免误报占用
+func listenWithRetry(lc *inbound.ListenConfig, network, addr string) (net.Listener, error) {
+	var err error
+	for i := 0; i < 20; i++ {
+		var l net.Listener
+		l, err = lc.Listen(context.Background(), network, addr)
+		if err == nil {
+			return l, nil
+		}
+		if !strings.Contains(err.Error(), "address already in use") {
+			return nil, err
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
+	return nil, err
 }
 
 func SetUIPath(path string) {
@@ -161,6 +199,10 @@ func router(isDebug bool, secret string, dohServer string, cors Cors) *chi.Mux {
 
 func start(cfg *Config) {
 	// first stop existing server
+	if httpListener != nil {
+		_ = httpListener.Close()
+		httpListener = nil
+	}
 	if httpServer != nil {
 		_ = httpServer.Close()
 		httpServer = nil
@@ -170,8 +212,9 @@ func start(cfg *Config) {
 	if len(cfg.Addr) > 0 {
 		lc := inbound.NewListenConfig()
 		lc.SetRouteMark(cfg.RoutingMark)
-		l, err := lc.Listen(context.Background(), "tcp", cfg.Addr)
+		l, err := listenWithRetry(lc, "tcp", cfg.Addr)
 		if err != nil {
+			currentCfgKey = ""
 			log.Errorln("External controller listen error: %s", err)
 			return
 		}
@@ -181,12 +224,17 @@ func start(cfg *Config) {
 			Handler: router(cfg.IsDebug, cfg.Secret, cfg.DohServer, cfg.Cors),
 		}
 		httpServer = server
-		_ = server.Serve(l)
+		httpListener = l
+		go func() { _ = server.Serve(l) }()
 	}
 }
 
 func startTLS(cfg *Config) {
 	// first stop existing server
+	if tlsListener != nil {
+		_ = tlsListener.Close()
+		tlsListener = nil
+	}
 	if tlsServer != nil {
 		_ = tlsServer.Close()
 		tlsServer = nil
@@ -202,7 +250,7 @@ func startTLS(cfg *Config) {
 
 		lc := inbound.NewListenConfig()
 		lc.SetRouteMark(cfg.RoutingMark)
-		l, err := lc.Listen(context.Background(), "tcp", cfg.TLSAddr)
+		l, err := listenWithRetry(lc, "tcp", cfg.TLSAddr)
 		if err != nil {
 			log.Errorln("External controller tls listen error: %s", err)
 			return
@@ -240,14 +288,21 @@ func startTLS(cfg *Config) {
 			Handler: router(cfg.IsDebug, cfg.Secret, cfg.DohServer, cfg.Cors),
 		}
 		tlsServer = server
-		if err = server.Serve(tls.NewListener(l, tlsConfig)); err != nil {
-			log.Errorln("External controller tls serve error: %s", err)
-		}
+		tlsListener = l
+		go func() {
+			if err := server.Serve(tls.NewListener(l, tlsConfig)); err != nil {
+				log.Errorln("External controller tls serve error: %s", err)
+			}
+		}()
 	}
 }
 
 func startUnix(cfg *Config) {
 	// first stop existing server
+	if unixListener != nil {
+		_ = unixListener.Close()
+		unixListener = nil
+	}
 	if unixServer != nil {
 		_ = unixServer.Close()
 		unixServer = nil
@@ -288,14 +343,21 @@ func startUnix(cfg *Config) {
 			Handler: router(cfg.IsDebug, "", cfg.DohServer, cfg.Cors),
 		}
 		unixServer = server
-		if err = server.Serve(l); err != nil {
-			log.Errorln("External controller unix serve error: %s", err)
-		}
+		unixListener = l
+		go func() {
+			if err := server.Serve(l); err != nil {
+				log.Errorln("External controller unix serve error: %s", err)
+			}
+		}()
 	}
 }
 
 func startPipe(cfg *Config) {
 	// first stop existing server
+	if pipeListener != nil {
+		_ = pipeListener.Close()
+		pipeListener = nil
+	}
 	if pipeServer != nil {
 		_ = pipeServer.Close()
 		pipeServer = nil
@@ -319,9 +381,12 @@ func startPipe(cfg *Config) {
 			Handler: router(cfg.IsDebug, "", cfg.DohServer, cfg.Cors),
 		}
 		pipeServer = server
-		if err = server.Serve(l); err != nil {
-			log.Errorln("External controller pipe serve error: %s", err)
-		}
+		pipeListener = l
+		go func() {
+			if err := server.Serve(l); err != nil {
+				log.Errorln("External controller pipe serve error: %s", err)
+			}
+		}()
 	}
 }
 

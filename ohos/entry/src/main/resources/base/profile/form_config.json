@@ -18,7 +18,8 @@
         "autoDesignWidth": true,
         "designWidth": 720
       },
-      "isDefault": true
+      "isDefault": true,
+      "uiSyntax": "arkts"
     }
   ]
 }

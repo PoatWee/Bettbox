@@ -93,6 +93,18 @@ jobs:
           dart run setup.dart assets --force
         timeout-minutes: 20
 
+      - name: Cache Go/Rust build artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: native-build-${{ hashFiles('**/go.sum', '**/Cargo.lock') }}
+          restore-keys: |
+            native-build-
+
       - name: Build unsigned HAP
         run: |
           git config --global http.postBuffer 524288000

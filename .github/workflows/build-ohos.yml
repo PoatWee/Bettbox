@@ -98,3 +98,31 @@ jobs:
           HAP="build/ohos/hap/entry-default-unsigned.hap"
           if [ ! -f "$HAP" ]; then
             echo "::error::HAP not found at $HAP"
+            find build ohos -name '*.hap' -print 2>/dev/null || true
+            exit 1
+          fi
+          mkdir -p dist
+          cp "$HAP" dist/bettbox-ohos-keepalive-unsigned.hap
+          (cd dist && sha256sum bettbox-ohos-keepalive-unsigned.hap > SHA256SUMS)
+          ls -lh dist/
+          cat dist/SHA256SUMS
+
+      - name: Upload HAP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bettbox-ohos-keepalive-unsigned
+          path: |
+            dist/bettbox-ohos-keepalive-unsigned.hap
+            dist/SHA256SUMS
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Publish prerelease with HAP
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: keepalive-${{ github.run_number }}
+          name: Bettbox OHOS keepalive unsigned HAP (run ${{ github.run_number }})
+          prerelease: true
+          files: |
+            dist/bettbox-ohos-keepalive-unsigned.hap
+            dist/SHA256SUMS

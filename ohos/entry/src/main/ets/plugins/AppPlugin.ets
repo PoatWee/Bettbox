@@ -157,6 +157,16 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
   private static keepAliveDesired: boolean = false;
   /** 用户是否开启「从最近任务中隐藏」（Dart hidden 设置经 updateExcludeFromRecents 同步） */
   private static excludeFromRecents: boolean = false;
+  /**
+   * 本轮 VPN 会话内卡片预览是否已弹过（防循环，2026-12-31 真机实测修复）：
+   * 预览弹窗会让 EntryAbility 前后台切换，Dart 每次 resumed 都重发
+   * updateExcludeFromRecents，旧逻辑据此反复 openFormManager 形成约每秒
+   * 一闪的循环。预览每轮会话只弹一次；stopBackgroundTask 或关闭隐藏时复位。
+   * KeepAliveAbility.isRunning() 静态标记跨进程不可靠，不能单独作守卫。
+   */
+  private static cardPreviewShown: boolean = false;
+  /** 上次弹预览的时间戳（毫秒），冷却期内绝不重弹，双保险 */
+  private static cardPreviewLastAt: number = 0;
   /** 最近一次实际生效的模式（供 EntryAbility.onBackground 补申请时复用，避免改变用户所选类型） */
   private static keepAliveModesSnapshot: string[] = [];
   /** 最近一次申请的模式，重申请时沿用 */
@@ -408,10 +418,16 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
 
       case 'updateExcludeFromRecents': {
         const value = (call.argument('value') as boolean | undefined) ?? false;
+        const prevValue = AppPlugin.excludeFromRecents;
         AppPlugin.excludeFromRecents = value;
         hilog.warn(DOMAIN, TAG, 'excludeFromRecents=%{public}s', `${value}`);
-        // VPN 已在运行且刚开启隐藏：立刻弹卡片预览拉起保活替身
-        if (value && AppPlugin.keepAliveDesired) {
+        if (!value) {
+          // 关闭隐藏：复位预览标记，下次开启可再弹一次
+          AppPlugin.cardPreviewShown = false;
+        }
+        // VPN 已在运行且刚开启隐藏（false→true 跳变才触发，Dart 每次
+        // resumed 重发同值不算）：弹卡片预览拉起保活替身
+        if (value && !prevValue && AppPlugin.keepAliveDesired) {
           this.openKeepAliveCardPreview();
         }
         result.success(true);
@@ -1191,6 +1207,15 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
     if (!this.context || KeepAliveAbility.isRunning()) {
       return;
     }
+    // 防循环：本轮会话已弹过、或距上次不足 60 秒，绝不重弹。
+    // 预览渲染即拉起替身，弹一次足够；反复弹只会闪屏关不掉。
+    const now = Date.now();
+    if (AppPlugin.cardPreviewShown || now - AppPlugin.cardPreviewLastAt < 60000) {
+      hilog.warn(DOMAIN, TAG, 'keep-alive card preview suppressed (already shown this session)');
+      return;
+    }
+    AppPlugin.cardPreviewShown = true;
+    AppPlugin.cardPreviewLastAt = now;
     try {
       const want: Want = {
         bundleName: 'com.appshub.bettbox',
@@ -1204,6 +1229,8 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
       formProvider.openFormManager(want);
       hilog.warn(DOMAIN, TAG, 'keep-alive card preview opened');
     } catch (err) {
+      // 弹失败才允许下次重试（冷却时间戳保留，防失败热循环）
+      AppPlugin.cardPreviewShown = false;
       hilog.warn(DOMAIN, TAG, 'openFormManager failed: %{public}s', JSON.stringify(err));
     }
   }
@@ -1230,6 +1257,8 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
       this.dataTransferNotificationId = -1;
       this.keepAliveReapplyBudget = KEEPALIVE_REAPPLY_BUDGET;
       AppPlugin.keepAliveDesired = false;
+      // 本轮会话结束：复位预览标记，下次开 VPN 可再弹一次
+      AppPlugin.cardPreviewShown = false;
       this.stopKeepAliveWatchdog();
       // 通知卡片保活替身自毁（VPN 已停，不再需要独立长时任务凭证）
       commonEventManager.publish(EVENT_KEEPALIVE_STOP, {}, (err: BusinessError) => {

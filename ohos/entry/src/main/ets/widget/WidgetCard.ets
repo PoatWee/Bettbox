@@ -26,7 +26,7 @@ struct WidgetCard {
 
   build() {
     Column() {
-      Text('Bettbox')
+      Text('Bettboxxx')
         .fontSize(16)
         .fontWeight(FontWeight.Medium)
         .maxLines(1)

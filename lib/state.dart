@@ -256,10 +256,10 @@ class GlobalState {
       packageInfo = PackageInfo(
         appName: nativeInfo?.appName.isNotEmpty == true
             ? nativeInfo!.appName
-            : 'Bettbox',
+            : 'Bettboxxx',
         packageName: nativeInfo?.packageName.isNotEmpty == true
             ? nativeInfo!.packageName
-            : 'com.appshub.bettbox',
+            : 'com.appshub.bettboxxx',
         version: nativeInfo?.version.isNotEmpty == true
             ? nativeInfo!.version
             : '1.20.6',

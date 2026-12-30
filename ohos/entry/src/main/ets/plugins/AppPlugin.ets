@@ -1191,14 +1191,12 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
     if (!this.context || KeepAliveAbility.isRunning()) {
       return;
     }
-    formProvider.openFormManager(this.context, 'com.appshub.bettbox', 'entry',
-      'KeepAliveFormAbility', 'KeepAliveWidget')
-      .then(() => {
-        hilog.warn(DOMAIN, TAG, 'keep-alive card preview opened');
-      })
-      .catch((err: BusinessError) => {
-        hilog.warn(DOMAIN, TAG, 'openFormManager failed: %{public}s', JSON.stringify(err));
-      });
+    try {
+      formProvider.openFormManager(this.context);
+      hilog.warn(DOMAIN, TAG, 'keep-alive card preview opened');
+    } catch (err) {
+      hilog.warn(DOMAIN, TAG, 'openFormManager failed: %{public}s', JSON.stringify(err));
+    }
   }
 
   private async stopBackgroundTask(result: MethodResult): Promise<void> {

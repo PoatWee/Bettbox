@@ -152,14 +152,14 @@ export async function install(
     // abilityName 传空串：左键点击不走业务弹窗，改由 statusBarIconClick 事件处理
     const quickOperation: statusBarManager.QuickOperation = {
       abilityName: '',
-      title: 'Bettbox',
+      title: 'Bettboxxx',
       height: 1,
       moduleName: MODULE_NAME
     };
     const item: statusBarManager.StatusBarItem = {
       icons: icons,
       quickOperation: quickOperation,
-      hoverTips: 'Bettbox'
+      hoverTips: 'Bettboxxx'
     };
     statusBarManager.addToStatusBar(context, item);
     statusBarManager.on('statusBarIconClick', onIconClick);

@@ -10,7 +10,7 @@ const DOMAIN = 0x0001;
 const TAG = 'KeepAliveAbility';
 
 /** AppPlugin 在 stopBackgroundTask 时发布，通知替身自毁 */
-export const EVENT_KEEPALIVE_STOP = 'com.appshub.bettbox.KEEPALIVE_STOP';
+export const EVENT_KEEPALIVE_STOP = 'com.appshub.bettboxxx.KEEPALIVE_STOP';
 
 /**
  * 卡片保活替身 Ability（借鉴 FlClash 鸿蒙版 TempAbility 思路重写）。
@@ -105,7 +105,7 @@ export default class KeepAliveAbility extends UIAbility {
 
   private async applyLongTask(): Promise<void> {
     const wantInfo: wantAgent.WantAgentInfo = {
-      wants: [{ bundleName: 'com.appshub.bettbox', abilityName: 'EntryAbility' }],
+      wants: [{ bundleName: 'com.appshub.bettboxxx', abilityName: 'EntryAbility' }],
       actionType: wantAgent.OperationType.START_ABILITY,
       requestCode: 1,
       actionFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG]

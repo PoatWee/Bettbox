@@ -1,4 +1,5 @@
-import { FormExtensionAbility } from '@kit.FormKit';
+import { FormExtensionAbility, formBindingData } from '@kit.FormKit';
+import { Want } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 
 const DOMAIN = 0x0001;
@@ -10,9 +11,9 @@ const TAG = 'KeepAliveFormAbility';
  * 系统渲染卡片预览时即触发 postCardAction 拉起 KeepAliveAbility。
  */
 export default class KeepAliveFormAbility extends FormExtensionAbility {
-  onAddForm(want: Record<string, Object>): string {
+  onAddForm(want: Want): formBindingData.FormBindingData {
     hilog.info(DOMAIN, TAG, 'onAddForm');
-    return '';
+    return formBindingData.createFormBindingData({});
   }
 
   onRemoveForm(formId: string): void {

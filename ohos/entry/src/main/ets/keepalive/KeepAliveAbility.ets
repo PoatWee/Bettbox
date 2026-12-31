@@ -6,6 +6,7 @@ import { BusinessError } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { EVENT_VPN_STOPPED } from '../vpnability/BettboxVpnAbility';
 import { KeepAliveStore } from './KeepAliveStore';
+import { window } from '@kit.ArkUI';
 import vpnExtension from '@ohos.net.vpnExtension';
 import connection from '@ohos.net.connection';
 
@@ -74,9 +75,36 @@ export default class KeepAliveAbility extends UIAbility {
     }
   }
 
-  /** 无界面：不加载任何页面，仅作长时任务凭证持有者 */
-  onWindowStageCreate(): void {
-    hilog.info(DOMAIN, TAG, 'onWindowStageCreate: no UI');
+  /**
+   * v8 无界面且不露脸：真机 v7 后台出现两个任务卡，一个主界面、
+   * 一个替身启动画面，用户划掉替身卡即杀主进程连带 VPN。
+   * 窗口一创建就隐藏并把自己移到后台，配合 module.json5 的
+   * excludeFromMissions/removeMissionAfterTerminate，替身不占任务卡。
+   */
+  onWindowStageCreate(windowStage: window.WindowStage): void {
+    hilog.warn(DOMAIN, TAG, 'v8 onWindowStageCreate: hide window, move to background');
+    try {
+      windowStage.getMainWindow().then((win) => {
+        win.hide().catch((err: Error) => {
+          hilog.warn(DOMAIN, TAG, 'v8 window hide failed: %{public}s', JSON.stringify(err));
+        });
+      }).catch((err: Error) => {
+        hilog.warn(DOMAIN, TAG, 'v8 getMainWindow failed: %{public}s', JSON.stringify(err));
+      });
+    } catch (err) {
+      hilog.warn(DOMAIN, TAG, 'v8 hide window threw: %{public}s', JSON.stringify(err));
+    }
+    this.context.moveAbilityToBackground().catch((err: BusinessError) => {
+      hilog.warn(DOMAIN, TAG, 'v8 moveAbilityToBackground failed: %{public}s', JSON.stringify(err));
+    });
+  }
+
+  onForeground(): void {
+    // 被系统/卡片再次拉到前台时立刻退回后台，永不露启动画面
+    hilog.warn(DOMAIN, TAG, 'v8 onForeground: move back to background');
+    this.context.moveAbilityToBackground().catch((err: BusinessError) => {
+      hilog.warn(DOMAIN, TAG, 'v8 foreground move failed: %{public}s', JSON.stringify(err));
+    });
   }
 
   private subscribeStopEvents(): void {

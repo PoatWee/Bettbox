@@ -9,6 +9,8 @@
 #include <cerrno>
 #include <cstddef>
 #include <string>
+#include <dlfcn.h>
+#include <vector>
 
 // 必须定义 LOG_DOMAIN/LOG_TAG，否则 OH_LOG_* 会用默认（空 tag）导致日志不落盘
 #undef LOG_DOMAIN
@@ -179,10 +181,122 @@ napi_value SendTunFd(napi_env env, napi_callback_info info) {
 
 } // namespace
 
+// ---- 二期：VPN 扩展进程内宿主 Go 内核（libmeta.so）----
+// UI 主进程被划掉后，扩展进程里的内核与 TUN 数据面继续存活；
+// UI 重开经抽象 socket RPC（core/rpc_ohos.go）接管控制面。
+namespace {
+void* g_coreHandle = nullptr;
+typedef void (*SetRemoteModeFn)(int);
+typedef void (*InvokeBufferedFn)(const char*);
+typedef int (*StartRpcFn)(const char*);
+typedef void (*VoidFn)();
+typedef bool (*StartTunFn)(int, void*);
+SetRemoteModeFn g_setRemoteMode = nullptr;
+InvokeBufferedFn g_invokeBuffered = nullptr;
+StartRpcFn g_startRpc = nullptr;
+VoidFn g_stopRpc = nullptr;
+VoidFn g_stopTun = nullptr;
+VoidFn g_startListener = nullptr;
+StartTunFn g_startTun = nullptr;
+
+bool LoadCore() {
+    if (g_coreHandle) return true;
+    const char* names[] = {"libmeta.so", "libcore.so"};
+    for (const char* name : names) {
+        g_coreHandle = dlopen(name, RTLD_NOW | RTLD_GLOBAL);
+        if (g_coreHandle) { OH_LOG_INFO(LOG_APP, "core host dlopen %{public}s ok", name); break; }
+        OH_LOG_ERROR(LOG_APP, "core host dlopen %{public}s failed: %{public}s", name, dlerror());
+    }
+    if (!g_coreHandle) return false;
+    g_setRemoteMode = (SetRemoteModeFn)dlsym(g_coreHandle, "setRemoteMode");
+    g_invokeBuffered = (InvokeBufferedFn)dlsym(g_coreHandle, "invokeActionBuffered");
+    g_startRpc = (StartRpcFn)dlsym(g_coreHandle, "startRpcServer");
+    g_stopRpc = (VoidFn)dlsym(g_coreHandle, "stopRpcServer");
+    g_stopTun = (VoidFn)dlsym(g_coreHandle, "stopTun");
+    g_startListener = (VoidFn)dlsym(g_coreHandle, "startListener");
+    g_startTun = (StartTunFn)dlsym(g_coreHandle, "startTUN");
+    return g_setRemoteMode && g_invokeBuffered && g_startRpc && g_startTun;
+}
+
+std::string JsonEscape(const std::string& in) {
+    std::string out;
+    for (char c : in) {
+        switch (c) {
+            case '"': out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
+            default: out += c;
+        }
+    }
+    return out;
+}
+
+void InvokeAction(const char* id, const char* method, const std::string& dataJsonString) {
+    std::string action = std::string("{\"id\":\"") + id + "\",\"method\":\"" + method +
+        "\",\"data\":\"" + JsonEscape(dataJsonString) + "\"}";
+    g_invokeBuffered(action.c_str());
+}
+
+bool GetStringArg(napi_env env, napi_value v, std::string& out) {
+    size_t len = 0;
+    if (napi_get_value_string_utf8(env, v, nullptr, 0, &len) != napi_ok) return false;
+    std::vector<char> buf(len + 1, 0);
+    if (napi_get_value_string_utf8(env, v, buf.data(), buf.size(), &len) != napi_ok) return false;
+    out.assign(buf.data(), len);
+    return true;
+}
+
+// coreStart(initJson, stateJson, setupJson, rpcSockPath) -> 0 成功，负数失败
+napi_value CoreStart(napi_env env, napi_callback_info info) {
+    size_t argc = 4;
+    napi_value args[4] = {nullptr, nullptr, nullptr, nullptr};
+    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+    std::string initJson, stateJson, setupJson, rpcSock;
+    if (!GetStringArg(env, args[0], initJson) || !GetStringArg(env, args[1], stateJson) ||
+        !GetStringArg(env, args[2], setupJson) || !GetStringArg(env, args[3], rpcSock)) {
+        return IntResult(env, -EINVAL);
+    }
+    if (!LoadCore()) return IntResult(env, -ENOENT);
+    g_setRemoteMode(1);
+    InvokeAction("ext-init", "initClash", initJson);
+    InvokeAction("ext-state", "setState", stateJson);
+    InvokeAction("ext-setup", "setupConfig", setupJson);
+    if (g_startListener) g_startListener();
+    int rpc = g_startRpc(rpcSock.c_str());
+    OH_LOG_INFO(LOG_APP, "core host started, rpc=%{public}d sock=%{public}s", rpc, rpcSock.c_str());
+    return IntResult(env, rpc);
+}
+
+// coreStartTun(fd) -> 0 成功
+napi_value CoreStartTun(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value args[1] = {nullptr};
+    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+    int32_t fd = -1;
+    napi_get_value_int32(env, args[0], &fd);
+    if (!LoadCore() || fd <= 2) return IntResult(env, -EINVAL);
+    bool ok = g_startTun(fd, nullptr);
+    OH_LOG_INFO(LOG_APP, "core host startTUN fd=%{public}d ok=%{public}d", fd, ok ? 1 : 0);
+    return IntResult(env, ok ? 0 : -EIO);
+}
+
+// coreStop() -> 0
+napi_value CoreStop(napi_env env, napi_callback_info info) {
+    if (g_stopTun) g_stopTun();
+    if (g_stopRpc) g_stopRpc();
+    return IntResult(env, 0);
+}
+} // namespace
+
 EXTERN_C_START
 static napi_value Init(napi_env env, napi_value exports) {
     napi_property_descriptor desc[] = {
-        {"sendTunFd", nullptr, SendTunFd, nullptr, nullptr, nullptr, napi_default, nullptr}
+        {"sendTunFd", nullptr, SendTunFd, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"coreStart", nullptr, CoreStart, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"coreStartTun", nullptr, CoreStartTun, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"coreStop", nullptr, CoreStop, nullptr, nullptr, nullptr, napi_default, nullptr}
     };
     napi_define_properties(env, exports, sizeof(desc) / sizeof(desc[0]), desc);
     return exports;

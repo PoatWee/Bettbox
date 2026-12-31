@@ -8,6 +8,7 @@ import hilog from '@ohos.hilog';
 import entry from 'libentry.so';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { process } from '@kit.ArkTS';
+import { rpc } from '@kit.IPCKit';
 
 const DOMAIN = 0x0001;
 const TAG = 'BettboxVpnAbility';
@@ -113,23 +114,50 @@ function buildRoute(cidr: Cidr, gateway: string): connection.RouteInfo {
   };
 }
 
+// v9: 空绑定对象，不承载业务。系统按绑定方最好优先级+100 计算本扩展进程
+// 回收优先级（无绑定固定 500）；绑定方持有长时任务时扩展降到约 300。
+class HostBinding extends rpc.RemoteObject {
+  constructor() { super('com.appshub.bettboxxx.HostBinding'); }
+}
+
 export default class BettboxVpnAbility extends VpnExtensionAbility {
   private vpnConnection: vpnExtension.VpnConnection | null = null;
   private activeSessionId: string = '';
   private established: boolean = false;
+  private coreInExtension: boolean = false;
   private settingUp: boolean = false;
 
   private sessionParams(): Record<string, Object> {
     const params: Record<string, Object> = {
-      'sessionId': this.activeSessionId
+      'sessionId': this.activeSessionId,
+      'coreInExtension': this.coreInExtension
     };
     return params;
   }
 
   async onCreate(want: Want): Promise<void> {
-    hilog.warn(DOMAIN, TAG, 'v7 onCreate hasConfig=%{public}s',
-      `${!!want.parameters?.['vpnConfig']}`);
+    hilog.warn(DOMAIN, TAG, 'v9 onCreate hasConfig=%{public}s hostBinding=%{public}s',
+      `${!!want.parameters?.['vpnConfig']}`, `${!!want.parameters?.['hostBinding']}`);
+    // 仅绑定拉起（宿主已退出、系统借绑定复活扩展）且无配置：直接退出，不建隧道
+    if (want.parameters?.['hostBinding'] && !want.parameters?.['vpnConfig'] && !this.established) {
+      hilog.warn(DOMAIN, TAG, 'v9 host-binding-only create, stop self');
+      try {
+        await vpnExtension.stopVpnExtensionAbility({
+          bundleName: SELF_BUNDLE, abilityName: 'BettboxVpnAbility'
+        });
+      } catch (e) {}
+      return;
+    }
     await this.setupFromWant(want);
+  }
+
+  onConnect(want: Want): rpc.RemoteObject {
+    hilog.warn(DOMAIN, TAG, 'v9 onConnect established=%{public}s', `${this.established}`);
+    return new HostBinding();
+  }
+
+  onDisconnect(want: Want): void {
+    hilog.warn(DOMAIN, TAG, 'v9 onDisconnect (host gone, tunnel stays)');
   }
 
   // v7: 实例可能被提前创建（空 want），正式启动 want 经 onNewWant 投递；
@@ -217,7 +245,7 @@ export default class BettboxVpnAbility extends VpnExtensionAbility {
           hilog.warn(DOMAIN, TAG, 'coreStart in extension result=%{public}d', startRes);
           if (startRes === 0) {
             // setupConfig 在 Go 侧异步执行，等 currentConfig 生效再 startTUN，带重试
-            for (let attempt = 0; attempt < 20 && !coreInExtension; attempt++) {
+            for (let attempt = 0; attempt < 40 && !coreInExtension; attempt++) {
               await new Promise<void>((resolve) => { setTimeout(() => resolve(), 500); });
               const tunRes = entry.coreStartTun(tunFd);
               hilog.warn(DOMAIN, TAG, 'coreStartTun attempt=%{public}d result=%{public}d', attempt, tunRes);
@@ -229,7 +257,8 @@ export default class BettboxVpnAbility extends VpnExtensionAbility {
           coreInExtension = false;
         }
       }
-      hilog.warn(DOMAIN, TAG, 'coreInExtension=%{public}s (false=fallback fd bridge, swipe will kill)',
+      this.coreInExtension = coreInExtension;
+      hilog.warn(DOMAIN, TAG, 'v9 coreInExtension=%{public}s (false=fallback fd bridge, swipe will kill)',
         `${coreInExtension}`);
       const sockPath = coreInExtension ? undefined : want.parameters?.['sockPath'] as string | undefined;
       // sockPath 是主进程建的抽象命名空间 socket（@name）：

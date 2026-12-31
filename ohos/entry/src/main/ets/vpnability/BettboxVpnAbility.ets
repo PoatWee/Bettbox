@@ -116,6 +116,8 @@ function buildRoute(cidr: Cidr, gateway: string): connection.RouteInfo {
 export default class BettboxVpnAbility extends VpnExtensionAbility {
   private vpnConnection: vpnExtension.VpnConnection | null = null;
   private activeSessionId: string = '';
+  private established: boolean = false;
+  private settingUp: boolean = false;
 
   private sessionParams(): Record<string, Object> {
     const params: Record<string, Object> = {
@@ -125,15 +127,47 @@ export default class BettboxVpnAbility extends VpnExtensionAbility {
   }
 
   async onCreate(want: Want): Promise<void> {
+    hilog.warn(DOMAIN, TAG, 'v7 onCreate hasConfig=%{public}s',
+      `${!!want.parameters?.['vpnConfig']}`);
+    await this.setupFromWant(want);
+  }
+
+  // v7: 实例可能被提前创建（空 want），正式启动 want 经 onNewWant 投递；
+  // 此前无此处理，建链永不执行。已建立同会话则忽略，防重复建链。
+  async onNewWant(want: Want): Promise<void> {
+    const sid = (want.parameters?.['sessionId'] as string | undefined) ?? '';
+    hilog.warn(DOMAIN, TAG, 'v7 onNewWant session=%{public}s established=%{public}s settingUp=%{public}s',
+      sid, `${this.established}`, `${this.settingUp}`);
+    if (!want.parameters?.['vpnConfig'] || this.settingUp) {
+      return;
+    }
+    if (this.established && sid === this.activeSessionId) {
+      return;
+    }
+    if (this.established) {
+      await this.destroyConnection();
+      this.established = false;
+      try { entry.coreStop(); } catch (e) {}
+    }
+    await this.setupFromWant(want);
+  }
+
+  private async setupFromWant(want: Want): Promise<void> {
+    if (this.settingUp) {
+      hilog.warn(DOMAIN, TAG, 'v7 setup already in progress, skip');
+      return;
+    }
+    this.settingUp = true;
+    try {
     this.activeSessionId = (want.parameters?.['sessionId'] as string | undefined) ?? '';
-    hilog.info(DOMAIN, TAG, 'BettboxVpnAbility onCreate (session=%{public}s)', this.activeSessionId);
+    hilog.info(DOMAIN, TAG, 'BettboxVpnAbility setup (session=%{public}s)', this.activeSessionId);
     try {
       this.vpnConnection = vpnExtension.createVpnConnection(this.context);
 
       const configParam = want.parameters?.['vpnConfig'] as string | undefined;
       if (!configParam) {
-        hilog.warn(DOMAIN, TAG, 'onCreate: no vpnConfig parameter in want');
-        this.publishStartFailed('vpnConfig parameter is missing');
+        // v7: 空 want 提前创建的实例不报失败，等正式 want 经 onNewWant 投递
+        hilog.warn(DOMAIN, TAG, 'setup: no vpnConfig, idle wait onNewWant');
         return;
       }
 
@@ -214,6 +248,8 @@ export default class BettboxVpnAbility extends VpnExtensionAbility {
         }
       }
 
+      this.established = true;
+      hilog.warn(DOMAIN, TAG, 'v7 TUN established session=%{public}s', this.activeSessionId);
       commonEventManager.publish(EVENT_VPN_TUN_CREATED, {
         bundleName: 'com.appshub.bettboxxx',
         code: tunFd,
@@ -232,7 +268,13 @@ export default class BettboxVpnAbility extends VpnExtensionAbility {
       hilog.error(DOMAIN, TAG, 'setup VPN failed: %{public}s', JSON.stringify(err));
       // 启动链路任何一步失败都要回收已建立的 vNIC，避免系统侧残留一个没有核心接管的 VPN
       await this.destroyConnection();
+      this.established = false;
       this.publishStartFailed((err as Error).message ?? 'VPN setup failed');
+    } finally {
+      this.settingUp = false;
+    }
+    } catch (outerErr) {
+      hilog.error(DOMAIN, TAG, 'v7 setup outer failed: %{public}s', JSON.stringify(outerErr));
     }
   }
 

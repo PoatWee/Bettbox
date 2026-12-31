@@ -299,12 +299,13 @@ func updateConfig(params *UpdateParams) {
 		general.IPv6 = *params.IPv6
 		resolver.DisableIPv6 = !general.IPv6
 	}
-	if params.ExternalController != nil {
+	if params.ExternalController != nil && profile.ProfileExternalController == "" {
+		// v15: profile 写了 external-controller 时热更新不得用应用设置覆盖/关闭
 		currentConfig.Controller.ExternalController = *params.ExternalController
 	}
 
 	isDebug := general.LogLevel == log.DEBUG
-	needRecreateServer := params.ExternalController != nil ||
+	needRecreateServer := (params.ExternalController != nil && profile.ProfileExternalController == "") ||
 		(params.LogLevel != nil && isDebug != wasDebug)
 
 	if needRecreateServer {

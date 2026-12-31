@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 
 import '../clash/core.dart';
 import '../clash/ohos.dart';
+import '../models/config.dart';
 import '../models/core.dart';
 
 typedef NativeEventCallback = Future<void> Function(

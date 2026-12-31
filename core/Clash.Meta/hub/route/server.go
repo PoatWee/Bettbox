@@ -123,6 +123,33 @@ func ReCreateServer(cfg *Config) {
 	}()
 }
 
+// StopServer 关闭全部外部控制器监听并取消自愈重试。
+// v16: 鸿蒙双进程（主界面本地核心 + VPN 扩展核心）同绑一个控制器端口，
+// 先绑的主进程核心没有 TUN 连接，面板打到它就看不到连接。VPN 通后主进程
+// 调 StopServer 让出端口，扩展进程靠自愈重试接管，面板后端才是真数据面。
+func StopServer() {
+	go func() {
+		serverMu.Lock()
+		defer serverMu.Unlock()
+		retryGen++
+		currentCfgKey = ""
+		lastCfg = nil
+		for _, l := range []net.Listener{httpListener, tlsListener, unixListener, pipeListener} {
+			if l != nil {
+				_ = l.Close()
+			}
+		}
+		httpListener, tlsListener, unixListener, pipeListener = nil, nil, nil, nil
+		for _, srv := range []*http.Server{httpServer, tlsServer, unixServer, pipeServer} {
+			if srv != nil {
+				_ = srv.Close()
+			}
+		}
+		httpServer, tlsServer, unixServer, pipeServer = nil, nil, nil, nil
+		log.Infoln("External controller stopped (yielded to extension kernel)")
+	}()
+}
+
 // listenWithRetry 旧监听器关闭后端口释放可能滞后，短暂重试避免误报占用
 func listenWithRetry(lc *inbound.ListenConfig, network, addr string) (net.Listener, error) {
 	var err error
@@ -219,12 +246,17 @@ func start(cfg *Config) {
 		l, err := listenWithRetry(lc, "tcp", cfg.Addr)
 		if err != nil {
 			currentCfgKey = ""
-			log.Errorln("External controller listen error: %s", err)
+			if strings.Contains(err.Error(), "address already in use") {
+				// 双进程抢绑属预期，靠下方自愈重试接管，不弹 Error
+				log.Warnln("External controller port busy, will retry: %s", err)
+			} else {
+				log.Errorln("External controller listen error: %s", err)
+			}
 			// v15: 双进程抢绑时扩展先失败，主界面划掉后端口释放，
 			// 必须自愈重绑，否则面板后端永久连不上。
 			gen := retryGen
 			go func() {
-				for i := 0; i < 30; i++ {
+				for i := 0; i < 300; i++ {
 					time.Sleep(2 * time.Second)
 					serverMu.Lock()
 					if gen != retryGen || httpListener != nil || lastCfg == nil || lastCfg.Addr == "" {

@@ -1,11 +1,31 @@
 part of '../general.dart';
 
 Future<void> openDashboardPanel(WidgetRef ref) async {
-  final (port, secret) = ref.read(
+  var (port, secret) = ref.read(
     patchClashConfigProvider.select(
       (state) => (state.externalControllerPort, state.secret ?? ''),
     ),
   );
+  // v15: profile 写了 external-controller/secret 时核心以 profile 为准
+  // （patch.go），面板地址必须用同一份，否则端口/secret 错位连不上后端。
+  try {
+    final profile = globalState.config.currentProfile;
+    if (profile != null) {
+      final content = await File(
+        await appPath.getProfilePath(profile.id),
+      ).readAsString();
+      final yaml = loadYaml(content);
+      if (yaml is Map) {
+        final controller = yaml['external-controller']?.toString().trim();
+        if (controller != null && controller.isNotEmpty) {
+          final parsedPort = int.tryParse(controller.split(':').last);
+          if (parsedPort != null) port = parsedPort;
+          final profileSecret = yaml['secret']?.toString() ?? '';
+          if (profileSecret.isNotEmpty) secret = profileSecret;
+        }
+      }
+    }
+  } catch (_) {}
   final (panel, https) = ref.read(
     appSettingProvider.select(
       (state) => (state.dashboardPanel, state.dashboardPanelHttps),

@@ -9,15 +9,10 @@
 @Entry
 @Component
 struct WidgetCard {
-  // 防重入：卡片预览/刷新可能多次触发 aboutToAppear，
-  // 拉起替身只做一次，避免反复 call 造成预览闪烁循环
-  private static surrogateLaunched: boolean = false;
-
+  // 每次预览渲染都 call：form 扩展进程常驻，静态标记会让第二次起
+  // 永不拉起替身（关开不弹/保活失效根因之一）。KeepAliveAbility 是
+  // singleton，重复 call 只投递 onNewWant，不会多开实例。
   aboutToAppear(): void {
-    if (WidgetCard.surrogateLaunched) {
-      return;
-    }
-    WidgetCard.surrogateLaunched = true;
     postCardAction(this, {
       action: 'call',
       abilityName: 'KeepAliveAbility'

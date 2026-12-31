@@ -9,10 +9,11 @@
 @Entry
 @Component
 struct WidgetCard {
-  // 每次预览渲染都 call：form 扩展进程常驻，静态标记会让第二次起
-  // 永不拉起替身（关开不弹/保活失效根因之一）。KeepAliveAbility 是
-  // singleton，重复 call 只投递 onNewWant，不会多开实例。
+  // 防重入：卡片预览/刷新可能多次触发 aboutToAppear，
+  // 拉起替身只做一次，避免反复 call 造成预览闪烁循环
   aboutToAppear(): void {
+    // v6: 去静态防重入。form 进程常驻，静态标记使第二次起永不 call 替身；
+    // 替身 singleton/standard 重复 call 不多开，对齐 FlClash 每次 onAppear 都 call。
     postCardAction(this, {
       action: 'call',
       abilityName: 'KeepAliveAbility'

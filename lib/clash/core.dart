@@ -185,10 +185,16 @@ class ClashCore {
   }
 
   Future<DateTime?> getRunTime() async {
+    // v13: 鸿蒙此前只认 Android 接口恒返回 null，重开接管只能兜底当前
+    // 时间导致运行时间从零。远程内核（扩展进程）有 getRunTime，走它。
     if (clashInterface is AndroidClashInterface) {
       return await (clashInterface as AndroidClashInterface).getRunTime();
     }
-    return null;
+    try {
+      return await clashInterface.getRunTime();
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<AndroidVpnOptions?> getAndroidVpnOptions() async {

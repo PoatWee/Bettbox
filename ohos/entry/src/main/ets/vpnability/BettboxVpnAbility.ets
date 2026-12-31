@@ -268,6 +268,9 @@ export default class BettboxVpnAbility extends VpnExtensionAbility {
       if (sockPath) {
         candidates.push(sockPath);
       }
+      if (!coreInExtension && candidates.length === 0) {
+        throw new Error('core not running in extension and no fd bridge candidate');
+      }
       if (candidates.length > 0) {
         const transferRes = await this.transferTunFd(candidates, tunFd);
         if (transferRes !== 0) {

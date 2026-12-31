@@ -106,7 +106,10 @@ class Service {
     // v12 幂等：划掉重开后 VPN 已由替身持有时只接管，绝不重复启动。
     if (system.isOhos && await getStatus()) {
       commonPrint.warn('v12 startVpn skipped, VPN already running (adopted)');
-      await clashCore.useRemoteKernel();
+      if (await clashCore.useRemoteKernel()) {
+        // v16: 主进程让出控制器端口，扩展核心接管面板后端
+        ClashOhosLib().setExternalControllerEnabled(false);
+      }
       return true;
     }
     final options = await clashCore.getAndroidVpnOptions();
@@ -173,7 +176,15 @@ class Service {
       // 鸿蒙原生返回的是 vNIC 的 fd；0/1/2 是标准输入输出，不可能是有效 fd
       if (result is int && result > 2) {
         // 内核已在扩展进程启动则切远程控制面；连不上保持本地（fd 交接回退路径）
-        unawaited(clashCore.useRemoteKernel());
+        unawaited(
+          clashCore.useRemoteKernel().then((remote) {
+            if (remote) {
+              // v16: 主进程让出控制器端口，扩展核心自愈重试接管面板后端，
+              // 否则面板打到主进程空核心看不到 TUN 连接
+              ClashOhosLib().setExternalControllerEnabled(false);
+            }
+          }),
+        );
         return true;
       }
       return false;
@@ -188,7 +199,12 @@ class Service {
       clashCore.useLocalKernel();
       ClashOhosLib().stopTun();
     }
-    return await methodChannel.invokeMethod<bool>('stopVpn');
+    final stopped = await methodChannel.invokeMethod<bool>('stopVpn');
+    if (system.isOhos) {
+      // v16: VPN 停止后主进程收回控制器，本地面板恢复
+      ClashOhosLib().setExternalControllerEnabled(true);
+    }
+    return stopped;
   }
 
   /// 拉取设备当前（物理网络）的 DNS 并推给核心。

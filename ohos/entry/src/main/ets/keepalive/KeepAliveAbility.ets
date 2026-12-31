@@ -5,6 +5,8 @@ import commonEventManager from '@ohos.commonEventManager';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { EVENT_VPN_STOPPED } from '../vpnability/BettboxVpnAbility';
+import { KeepAliveStore } from './KeepAliveStore';
+import vpnExtension from '@ohos.net.vpnExtension';
 
 const DOMAIN = 0x0001;
 const TAG = 'KeepAliveAbility';
@@ -30,6 +32,9 @@ export default class KeepAliveAbility extends UIAbility {
   private subscriber: commonEventManager.CommonEventSubscriber | null = null;
   private reapplyBudget: number = 3;
   private destroying: boolean = false;
+  private heartbeatId: number = -1;
+  private userStopped: boolean = false;
+  private rebuildBudget: number = 3;
 
   static isRunning(): boolean {
     return KeepAliveAbility.running;
@@ -38,6 +43,9 @@ export default class KeepAliveAbility extends UIAbility {
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     hilog.warn(DOMAIN, TAG, 'onCreate: keep-alive surrogate started');
     KeepAliveAbility.running = true;
+    KeepAliveStore.init(this.context.filesDir);
+    KeepAliveStore.write({ surrogateHeartbeatAt: Date.now() });
+    this.heartbeatId = setInterval(() => { KeepAliveStore.write({ surrogateHeartbeatAt: Date.now() }); }, 5000);
     this.subscribeStopEvents();
     this.registerCancelListener();
     this.applyLongTask().catch((err: Error) => {
@@ -45,17 +53,11 @@ export default class KeepAliveAbility extends UIAbility {
     });
   }
 
-  onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void {
-    hilog.warn(DOMAIN, TAG, 'onNewWant: surrogate already alive, reapply long task');
-    KeepAliveAbility.running = true;
-    this.applyLongTask().catch((err: Error) => {
-      hilog.warn(DOMAIN, TAG, 'reapply on newWant failed: %{public}s', JSON.stringify(err));
-    });
-  }
-
   onDestroy(): void {
     hilog.warn(DOMAIN, TAG, 'onDestroy: keep-alive surrogate stopped');
     KeepAliveAbility.running = false;
+    if (this.heartbeatId >= 0) { clearInterval(this.heartbeatId); this.heartbeatId = -1; }
+    KeepAliveStore.write({ surrogateHeartbeatAt: 0 });
     if (this.subscriber) {
       commonEventManager.unsubscribe(this.subscriber, () => {});
       this.subscriber = null;
@@ -84,9 +86,42 @@ export default class KeepAliveAbility extends UIAbility {
               return;
             }
             hilog.warn(DOMAIN, TAG, 'stop event received: %{public}s', data.event);
+            if (data.event === EVENT_KEEPALIVE_STOP) {
+              this.userStopped = true;
+              this.selfDestroy();
+              return;
+            }
+            // 二期接管重建：快照仍 RUNNING 且非用户主动停，说明扩展被系统回收，
+            // 按快照 vpnConfig+corePayload 重拉扩展重建隧道（预算 3 次防热循环）
+            const snap = KeepAliveStore.read();
+            if (!this.userStopped && snap.runState === 'RUNNING' && snap.vpnConfig.length > 0 &&
+              this.rebuildBudget > 0) {
+              this.rebuildBudget--;
+              hilog.warn(DOMAIN, TAG, 'tunnel lost, rebuilding from snapshot (budget %{public}d)',
+                this.rebuildBudget);
+              setTimeout(() => { this.rebuildTunnel(snap.vpnConfig, snap.corePayload); }, 2000);
+              return;
+            }
             this.selfDestroy();
           });
       });
+  }
+
+  private async rebuildTunnel(vpnConfig: string, corePayload: string): Promise<void> {
+    try {
+      await vpnExtension.startVpnExtensionAbility({
+        bundleName: 'com.appshub.bettboxxx',
+        abilityName: 'BettboxVpnAbility',
+        parameters: {
+          'vpnConfig': vpnConfig,
+          'corePayload': corePayload,
+          'sessionId': `rebuild_${Date.now()}`
+        }
+      });
+      hilog.warn(DOMAIN, TAG, 'tunnel rebuild requested');
+    } catch (e) {
+      hilog.error(DOMAIN, TAG, 'tunnel rebuild failed: %{public}s', JSON.stringify(e));
+    }
   }
 
   private registerCancelListener(): void {
@@ -119,29 +154,8 @@ export default class KeepAliveAbility extends UIAbility {
       actionFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG]
     };
     const agent = await wantAgent.getWantAgent(wantInfo);
-    // taskKeeping 申请在个别机型会长时间挂住（AppPlugin 侧实测），
-    // 裸 await 会静默无任务；3 秒超时后重试，最多 3 次。
-    let notification: backgroundTaskManager.ContinuousTaskNotification | null = null;
-    let lastErr: Error | null = null;
-    for (let i = 0; i < 3; i++) {
-      try {
-        notification = await Promise.race([
-          backgroundTaskManager.startBackgroundRunning(this.context, ['taskKeeping'], agent),
-          new Promise<never>((_, reject) => {
-            setTimeout(() => reject(new Error('startBackgroundRunning timeout')), 3000);
-          })
-        ]);
-        lastErr = null;
-        break;
-      } catch (err) {
-        lastErr = err as Error;
-        hilog.warn(DOMAIN, TAG, 'apply long task attempt %{public}d failed: %{public}s',
-          i + 1, JSON.stringify(err));
-      }
-    }
-    if (lastErr) {
-      throw lastErr;
-    }
+    const notification = await backgroundTaskManager.startBackgroundRunning(
+      this.context, ['taskKeeping'], agent);
     this.reapplyBudget = 3;
     hilog.warn(DOMAIN, TAG, 'taskKeeping long task applied, notificationId=%{public}d',
       notification?.notificationId ?? -1);

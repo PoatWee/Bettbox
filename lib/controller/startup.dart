@@ -341,7 +341,8 @@ extension AppControllerStartup on AppController {
         await globalState.updateStartTime();
         globalState.startTime ??= DateTime.now();
         if (_ref.read(runTimeProvider) == null) {
-          _ref.read(runTimeProvider.notifier).value = 0;
+          _ref.read(runTimeProvider.notifier).value =
+            DateTime.now().difference(globalState.startTime!).inMilliseconds;
         }
         await prefs?.setBool('is_vpn_running', true);
         commonPrint.warn('v12 adopted running VPN on reopen, skip autoStart');
@@ -354,7 +355,8 @@ extension AppControllerStartup on AppController {
       }
       await globalState.updateStartTime();
       if (globalState.isStart && _ref.read(runTimeProvider) == null) {
-        _ref.read(runTimeProvider.notifier).value = 0;
+        _ref.read(runTimeProvider.notifier).value =
+            DateTime.now().difference(globalState.startTime!).inMilliseconds;
       }
     } else if (system.isDesktop) {
       await syncDesktopRuntimeState();
@@ -485,7 +487,8 @@ extension AppControllerStartup on AppController {
 
     if (globalState.isStart) {
       if (_ref.read(runTimeProvider) == null) {
-        _ref.read(runTimeProvider.notifier).value = 0;
+        _ref.read(runTimeProvider.notifier).value =
+            DateTime.now().difference(globalState.startTime!).inMilliseconds;
       }
       await globalState.startUpdateTasks([updateTraffic]);
       return;

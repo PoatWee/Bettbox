@@ -1221,7 +1221,7 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
    */
   private maybeOpenKeepAliveCardPreview(): void {
     if (!this.context || !AppPlugin.keepAliveDesired
-      || !AppPlugin.excludeFromRecents || !AppPlugin.cardPreviewPending
+      || !AppPlugin.cardPreviewPending
       || AppPlugin.cardPreviewShown) {
       return;
     }
@@ -1229,6 +1229,18 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
     if (now - AppPlugin.cardPreviewFailAt < 5000) {
       return;
     }
+    // v6: 先同应用直启替身（前台启动不受后台限制），卡片预览作兜底拉起。
+    // v5 划掉即停根因链：弹卡被 hidden 门控 + 卡片静态防重入，替身从未拉起，
+    // 主进程被划掉杀掉后无人持有长时任务、无人重建。
+    this.context.startAbility({
+      bundleName: 'com.appshub.bettboxxx',
+      abilityName: 'KeepAliveAbility'
+    }).then(() => {
+      hilog.warn(DOMAIN, TAG, 'keep-alive surrogate direct-started');
+    }).catch((err: BusinessError) => {
+      hilog.warn(DOMAIN, TAG, 'surrogate direct start failed (card fallback): %{public}s',
+        JSON.stringify(err));
+    });
     try {
       const want: Want = {
         bundleName: 'com.appshub.bettboxxx',

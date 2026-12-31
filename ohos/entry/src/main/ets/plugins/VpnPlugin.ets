@@ -212,6 +212,9 @@ export default class VpnPlugin implements FlutterPlugin, MethodCallHandler {
     const sessionId = `${Date.now()}_${++this.sessionSeq}`;
     this.isStartingVpn = true;
     this.activeSessionId = sessionId;
+    // v7: 启动开始即清旧 RUNNING 快照，防替身探活拿上一会话配置并发重建抢占
+    if (this.context) { KeepAliveStore.init(this.context.filesDir); KeepAliveStore.write({ runState: 'STARTING', sessionId: sessionId }); }
+    hilog.warn(DOMAIN, TAG, 'v7 startVpn begin session=%{public}s snapshot=STARTING', sessionId);
 
     try {
       const subscriber = await commonEventManager.createSubscriber({

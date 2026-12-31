@@ -82,11 +82,11 @@ export default class KeepAliveAbility extends UIAbility {
    * excludeFromMissions/removeMissionAfterTerminate，替身不占任务卡。
    */
   onWindowStageCreate(windowStage: window.WindowStage): void {
-    hilog.warn(DOMAIN, TAG, 'v8 onWindowStageCreate: hide window, move to background');
+    hilog.warn(DOMAIN, TAG, 'v8 onWindowStageCreate: minimize window, move to background');
     try {
       windowStage.getMainWindow().then((win) => {
-        win.hide().catch((err: Error) => {
-          hilog.warn(DOMAIN, TAG, 'v8 window hide failed: %{public}s', JSON.stringify(err));
+        win.minimize().catch((err: Error) => {
+          hilog.warn(DOMAIN, TAG, 'v8 window minimize failed: %{public}s', JSON.stringify(err));
         });
       }).catch((err: Error) => {
         hilog.warn(DOMAIN, TAG, 'v8 getMainWindow failed: %{public}s', JSON.stringify(err));

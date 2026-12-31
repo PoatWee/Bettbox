@@ -7,6 +7,7 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { EVENT_VPN_STOPPED } from '../vpnability/BettboxVpnAbility';
 import { KeepAliveStore } from './KeepAliveStore';
 import vpnExtension from '@ohos.net.vpnExtension';
+import connection from '@ohos.net.connection';
 
 const DOMAIN = 0x0001;
 const TAG = 'KeepAliveAbility';
@@ -45,7 +46,10 @@ export default class KeepAliveAbility extends UIAbility {
     KeepAliveAbility.running = true;
     KeepAliveStore.init(this.context.filesDir);
     KeepAliveStore.write({ surrogateHeartbeatAt: Date.now() });
-    this.heartbeatId = setInterval(() => { KeepAliveStore.write({ surrogateHeartbeatAt: Date.now() }); }, 5000);
+    this.heartbeatId = setInterval(() => {
+      KeepAliveStore.write({ surrogateHeartbeatAt: Date.now() });
+      this.probeAndRebuild();
+    }, 5000);
     this.subscribeStopEvents();
     this.registerCancelListener();
     this.applyLongTask().catch((err: Error) => {
@@ -107,6 +111,44 @@ export default class KeepAliveAbility extends UIAbility {
       });
   }
 
+  /**
+   * v6 周期探活：v5 重建只靠 EVENT_VPN_STOPPED，扩展被系统强杀时该事件
+   * 可能不到达（onDestroy 来不及广播），重建永不触发。改为替身每 5 秒
+   * 查快照+系统 VPN 接口，RUNNING 但接口消失且非用户停则按预算重建。
+   */
+  private probing: boolean = false;
+  private probeAndRebuild(): void {
+    if (this.probing || this.destroying || this.userStopped) {
+      return;
+    }
+    const snap = KeepAliveStore.read();
+    if (snap.runState !== 'RUNNING' || snap.vpnConfig.length === 0 || this.rebuildBudget <= 0) {
+      return;
+    }
+    this.probing = true;
+    connection.getAllNets().then(async (nets: connection.NetHandle[]) => {
+      let vpnAlive = false;
+      for (const net of nets) {
+        try {
+          const caps = await connection.getNetCapabilities(net);
+          if (caps.bearerTypes.includes(connection.NetBearType.BEARER_VPN)) {
+            vpnAlive = true;
+            break;
+          }
+        } catch (e) {}
+      }
+      hilog.warn(DOMAIN, TAG, 'probe: runState=RUNNING vpnAlive=%{public}s budget=%{public}d',
+        `${vpnAlive}`, this.rebuildBudget);
+      if (!vpnAlive && !this.userStopped && !this.destroying && this.rebuildBudget > 0) {
+        this.rebuildBudget--;
+        hilog.warn(DOMAIN, TAG, 'probe: tunnel gone, rebuilding (budget %{public}d)', this.rebuildBudget);
+        await this.rebuildTunnel(snap.vpnConfig, snap.corePayload);
+      }
+    }).catch((e: Error) => {
+      hilog.warn(DOMAIN, TAG, 'probe failed: %{public}s', JSON.stringify(e));
+    }).finally(() => { this.probing = false; });
+  }
+
   private async rebuildTunnel(vpnConfig: string, corePayload: string): Promise<void> {
     try {
       await vpnExtension.startVpnExtensionAbility({
@@ -155,7 +197,7 @@ export default class KeepAliveAbility extends UIAbility {
     };
     const agent = await wantAgent.getWantAgent(wantInfo);
     const notification = await backgroundTaskManager.startBackgroundRunning(
-      this.context, ['taskKeeping'], agent);
+      this.context, ['taskKeeping', 'dataTransfer'], agent);
     this.reapplyBudget = 3;
     hilog.warn(DOMAIN, TAG, 'taskKeeping long task applied, notificationId=%{public}d',
       notification?.notificationId ?? -1);

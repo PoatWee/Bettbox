@@ -6,6 +6,7 @@ import 'dart:isolate';
 import 'package:bett_box/clash/clash.dart';
 import 'package:bett_box/clash/interface.dart';
 import 'package:bett_box/clash/ohos.dart';
+import 'package:bett_box/clash/ohos_remote.dart';
 import 'package:bett_box/common/common.dart';
 import 'package:bett_box/enum/enum.dart';
 import 'package:bett_box/models/models.dart';
@@ -74,6 +75,23 @@ class ClashCore {
 
   Future<bool> preload() {
     return clashInterface.preload();
+  }
+
+  /// 二期：VPN 启动后控制面切到扩展进程内核（RPC），停止后切回本地核心。
+  Future<bool> useRemoteKernel() async {
+    if (!system.isOhos) return false;
+    final remote = ClashOhosRemote();
+    if (await remote.preload()) {
+      clashInterface = remote;
+      return true;
+    }
+    return false;
+  }
+
+  void useLocalKernel() {
+    if (system.isOhos) {
+      clashInterface = ClashOhosLib();
+    }
   }
 
   /// 读取 geo 资源文件的内容。

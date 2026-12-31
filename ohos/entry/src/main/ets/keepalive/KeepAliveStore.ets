@@ -24,6 +24,9 @@ export interface KeepAliveSnapshot {
   surrogateHeartbeatAt: number;
   updatedAt: number;
   runStateAt: number; // runState 最近一次变更时间，探活宽限用（心跳不刷新它）
+  anchorUp: boolean; // v10 替身锚点已就位（对齐 FlClash excludeState 门控）
+  holder: string; // v10 VPN 持有者：'surrogate' | 'entry' | ''
+  sockPath: string;
 }
 
 function emptySnapshot(): KeepAliveSnapshot {
@@ -36,7 +39,10 @@ function emptySnapshot(): KeepAliveSnapshot {
     sessionId: '',
     surrogateHeartbeatAt: 0,
     updatedAt: 0,
-    runStateAt: 0
+    runStateAt: 0,
+    anchorUp: false,
+    holder: '',
+    sockPath: ''
   };
 }
 
@@ -75,6 +81,9 @@ export class KeepAliveStore {
         snap.surrogateHeartbeatAt = parsed.surrogateHeartbeatAt ?? 0;
         snap.updatedAt = parsed.updatedAt ?? 0;
         snap.runStateAt = parsed.runStateAt ?? 0;
+        snap.anchorUp = parsed.anchorUp ?? false;
+        snap.holder = parsed.holder ?? '';
+        snap.sockPath = parsed.sockPath ?? '';
         return snap;
       } finally {
         fs.closeSync(file);
@@ -97,6 +106,9 @@ export class KeepAliveStore {
       if (patch.corePayload !== undefined) snap.corePayload = patch.corePayload;
       if (patch.sessionId !== undefined) snap.sessionId = patch.sessionId;
       if (patch.surrogateHeartbeatAt !== undefined) snap.surrogateHeartbeatAt = patch.surrogateHeartbeatAt;
+      if (patch.anchorUp !== undefined) snap.anchorUp = patch.anchorUp;
+      if (patch.holder !== undefined) snap.holder = patch.holder;
+      if (patch.sockPath !== undefined) snap.sockPath = patch.sockPath;
       snap.updatedAt = Date.now();
       const text = JSON.stringify(snap);
       const bytes = new Uint8Array(unescape(encodeURIComponent(text)).split('').map((c: string) => c.charCodeAt(0)));

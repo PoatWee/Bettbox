@@ -158,6 +158,20 @@ func patchGeneral(raw *config.RawConfig, data json.RawMessage, defaults *config.
 	if raw.GlobalUA == defaults.GlobalUA {
 		raw.GlobalUA = defaultGlobalUA
 	}
+	// 用户 profile 里写的 external-controller/secret 优先于应用设置：
+	// 应用侧 general patch 写死 127.0.0.1:<应用端口> 会覆盖用户配置，
+	// 导致控制器监听地址与用户配置不一致（端口占用提示对不上配置）。
+	// profile 未写时才用应用设置兜底。
+	profileController := strings.TrimSpace(raw.ExternalController)
+	profileSecret := raw.Secret
+	defer func() {
+		if profileController != "" {
+			raw.ExternalController = profileController
+			if profileSecret != "" {
+				raw.Secret = profileSecret
+			}
+		}
+	}()
 	if hasPatchValue(data) {
 		if err := yaml.Unmarshal(data, raw); err != nil {
 			return fmt.Errorf("patch general: %w", err)

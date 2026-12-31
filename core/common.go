@@ -51,7 +51,46 @@ var (
 	isRunning        = false
 	runLock          sync.Mutex
 	asyncDelaySlots  = make(chan struct{}, 50)
+	// v16: 主进程在 VPN 扩展核心接管后抑制本地外部控制器，
+	// 让出端口给扩展核心，面板后端才有 TUN 连接数据。
+	controllerSuppressed = false
 )
+
+// setExternalControllerEnabled 主进程让出/收回外部控制器端口。
+// enabled=false: 关本地监听，扩展核心自愈重试接管；
+// enabled=true: 按当前配置重绑（VPN 停止后恢复本地面板）。
+func setExternalControllerEnabledGo(enabled bool) {
+	runLock.Lock()
+	defer runLock.Unlock()
+	controllerSuppressed = !enabled
+	if !enabled {
+		route.StopServer()
+		log.Infoln("[APP] external controller yielded to extension kernel")
+		return
+	}
+	if currentConfig == nil {
+		return
+	}
+	route.ReCreateServer(&route.Config{
+		Addr:           currentConfig.Controller.ExternalController,
+		TLSAddr:        currentConfig.Controller.ExternalControllerTLS,
+		UnixAddr:       currentConfig.Controller.ExternalControllerUnix,
+		PipeAddr:       currentConfig.Controller.ExternalControllerPipe,
+		Secret:         currentConfig.Controller.Secret,
+		Certificate:    currentConfig.TLS.Certificate,
+		PrivateKey:     currentConfig.TLS.PrivateKey,
+		ClientAuthType: currentConfig.TLS.ClientAuthType,
+		ClientAuthCert: currentConfig.TLS.ClientAuthCert,
+		EchKey:         currentConfig.TLS.EchKey,
+		DohServer:      currentConfig.Controller.ExternalDohServer,
+		IsDebug:        currentConfig.General.LogLevel == log.DEBUG,
+		Cors: route.Cors{
+			AllowOrigins:        currentConfig.Controller.Cors.AllowOrigins,
+			AllowPrivateNetwork: currentConfig.Controller.Cors.AllowPrivateNetwork,
+		},
+	})
+	log.Infoln("[APP] external controller rebound in main kernel")
+}
 
 func getExternalProvidersRaw() map[string]cp.Provider {
 	eps := make(map[string]cp.Provider)
@@ -308,7 +347,7 @@ func updateConfig(params *UpdateParams) {
 	needRecreateServer := (params.ExternalController != nil && profile.ProfileExternalController == "") ||
 		(params.LogLevel != nil && isDebug != wasDebug)
 
-	if needRecreateServer {
+	if needRecreateServer && !controllerSuppressed {
 		route.ReCreateServer(&route.Config{
 			Addr:           currentConfig.Controller.ExternalController,
 			TLSAddr:        currentConfig.Controller.ExternalControllerTLS,
@@ -601,6 +640,9 @@ func setupConfig(params *profile.SetupParams) (global string, err error) {
 		provider.HoldHealthChecks(healthCheckStartHold)
 	}
 	hub.ApplyConfig(currentConfig)
+	if controllerSuppressed {
+		route.StopServer()
+	}
 	clearRestoredURLTestPicks()
 	closeIdleOutbounds(oldProxies, oldProviders)
 	closeStaleWireGuards(oldProxies, oldProviders)

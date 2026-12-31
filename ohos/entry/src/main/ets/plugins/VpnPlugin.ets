@@ -152,6 +152,19 @@ export default class VpnPlugin implements FlutterPlugin, MethodCallHandler {
         result.success(await this.adoptRunningVpn());
         break;
 
+      case 'getVpnStartedAt': {
+        let startedAt = 0;
+        if (this.context) {
+          KeepAliveStore.init(this.context.filesDir);
+          const snap = KeepAliveStore.read();
+          if (snap.runState === 'RUNNING' || snap.runState === 'STARTING') {
+            startedAt = snap.startedAt;
+          }
+        }
+        result.success(startedAt);
+        break;
+      }
+
       case 'status':
         // v11 重开接管：新进程 isRunning=false，但系统 VPN 还在（替身持有），
         // 旧版直接报 false -> Dart 误判异常退出并关 VPN。先认领再报。
@@ -237,7 +250,7 @@ export default class VpnPlugin implements FlutterPlugin, MethodCallHandler {
     this.isStartingVpn = true;
     this.activeSessionId = sessionId;
     // v7: 启动开始即清旧 RUNNING 快照，防替身探活拿上一会话配置并发重建抢占
-    if (this.context) { KeepAliveStore.init(this.context.filesDir); KeepAliveStore.write({ runState: 'STARTING', sessionId: sessionId, vpnConfig: configStr, corePayload: corePayload, sockPath: sockPath }); }
+    if (this.context) { KeepAliveStore.init(this.context.filesDir); KeepAliveStore.write({ runState: 'STARTING', startedAt: Date.now(), sessionId: sessionId, vpnConfig: configStr, corePayload: corePayload, sockPath: sockPath }); }
     hilog.warn(DOMAIN, TAG, 'v7 startVpn begin session=%{public}s snapshot=STARTING', sessionId);
 
     try {
@@ -361,7 +374,7 @@ export default class VpnPlugin implements FlutterPlugin, MethodCallHandler {
       this.isStoppingVpn = false;
     }
     this.isRunning = false;
-    if (this.context) { KeepAliveStore.init(this.context.filesDir); KeepAliveStore.write({ runState: 'STOPPED', sessionId: '', holder: '' }); }
+    if (this.context) { KeepAliveStore.init(this.context.filesDir); KeepAliveStore.write({ runState: 'STOPPED', sessionId: '', holder: '', startedAt: 0 }); }
     this.notifyRunState('STOP');
   }
 

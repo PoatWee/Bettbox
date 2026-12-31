@@ -66,16 +66,15 @@
         // 使主界面从最近任务划掉后 VPN 仍存活。见 ets/keepalive/KeepAliveAbility.ets。
         "name": "KeepAliveAbility",
         "srcEntry": "./ets/keepalive/KeepAliveAbility.ets",
-        "launchType": "singleton",
         "description": "$string:KeepAliveAbility_desc",
         "icon": "$media:layered_image",
         "label": "$string:KeepAliveAbility_label",
         "startWindowIcon": "$media:icon_startwindow",
         "startWindowBackground": "$color:start_window_background",
         "exported": false,
-        "excludeFromMissions": true,
         "backgroundModes": [
-          "taskKeeping"
+          "taskKeeping",
+          "dataTransfer"
         ]
       }
     ],

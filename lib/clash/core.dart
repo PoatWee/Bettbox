@@ -78,13 +78,23 @@ class ClashCore {
   }
 
   /// 二期：VPN 启动后控制面切到扩展进程内核（RPC），停止后切回本地核心。
+  bool get isRemoteKernel => clashInterface is ClashOhosRemote;
+
   Future<bool> useRemoteKernel() async {
     if (!system.isOhos) return false;
+    if (isRemoteKernel) return true;
     final remote = ClashOhosRemote();
-    if (await remote.preload()) {
-      clashInterface = remote;
-      return true;
+    // v17: 扩展 RPC 可能晚于 VPN 启动结果就绪，单次 preload 失败会让 UI
+    // 永久停在本地空核心（连接为空、控制器也不让出）。重试约 10 秒。
+    for (var attempt = 0; attempt < 20; attempt++) {
+      if (await remote.preload()) {
+        clashInterface = remote;
+        commonPrint.log('v17 remote kernel adopted attempt=$attempt');
+        return true;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 500));
     }
+    commonPrint.warn('v17 remote kernel unavailable after retries');
     return false;
   }
 

@@ -1259,13 +1259,8 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
     if (now - AppPlugin.cardPreviewFailAt < 5000) {
       return;
     }
-    // v7 防重复弹卡：启动失败后 Dart 重试会再次 startBackgroundTask，
-    // 90 秒内已弹过不再弹，替身已直启不依赖卡片。
-    if (AppPlugin.cardPreviewShownAt > 0 && now - AppPlugin.cardPreviewShownAt < 90000) {
-      hilog.warn(DOMAIN, TAG, 'v7 card preview suppressed (shown %d ms ago)', now - AppPlugin.cardPreviewShownAt);
-      AppPlugin.cardPreviewPending = false;
-      return;
-    }
+    // v10: 去 90 秒抑制——停 VPN 后 90 秒内重启会吞弹卡致无替身；
+    // 重复弹由上方锚点门控挡住。
     // v9: 不再 startAbility 直启替身——直启会给替身建最近任务卡（偶发双卡），
     // 且与卡片 call 竞态。借鉴 1.20.3：只弹卡片预览，预览渲染 call 拉起替身，后台一张卡。
     try {

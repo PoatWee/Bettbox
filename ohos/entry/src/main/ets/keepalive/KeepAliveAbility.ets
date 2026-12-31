@@ -14,6 +14,8 @@ const TAG = 'KeepAliveAbility';
 
 /** AppPlugin 在 stopBackgroundTask 时发布，通知替身自毁 */
 export const EVENT_KEEPALIVE_STOP = 'com.appshub.bettboxxx.KEEPALIVE_STOP';
+/** v10: Entry 请求替身启动 VPN（持有者转移）。配置经快照传递。 */
+export const EVENT_VPN_START_REQUEST = 'com.appshub.bettboxxx.VPN_START_REQUEST';
 
 /**
  * 卡片保活替身 Ability（借鉴 FlClash 鸿蒙版 TempAbility 思路重写）。
@@ -47,13 +49,25 @@ export default class KeepAliveAbility extends UIAbility {
     hilog.warn(DOMAIN, TAG, 'onCreate: keep-alive surrogate started');
     KeepAliveAbility.running = true;
     KeepAliveStore.init(this.context.filesDir);
-    KeepAliveStore.write({ surrogateHeartbeatAt: Date.now() });
+    KeepAliveStore.write({ surrogateHeartbeatAt: Date.now(), anchorUp: true });
+    hilog.warn(DOMAIN, TAG, 'v10 anchor UP (holder=surrogate, staying resident)');
     this.heartbeatId = setInterval(() => {
       KeepAliveStore.write({ surrogateHeartbeatAt: Date.now() });
+      // v10 兜底：启动请求事件若在订阅就绪前发出，心跳轮询接管 STARTING
+      const pendingSnap = KeepAliveStore.read();
+      if (pendingSnap.runState === 'STARTING' && pendingSnap.holder === 'surrogate' &&
+        pendingSnap.sessionId !== this.vpnBoundSession) {
+        this.startVpnFromSnapshot();
+      }
       this.tryBindVpnExtension();
       this.probeAndRebuild();
     }, 5000);
     this.subscribeStopEvents();
+    const pending = KeepAliveStore.read();
+    if (pending.runState === 'STARTING' && pending.vpnConfig.length > 0) {
+      hilog.warn(DOMAIN, TAG, 'v10 pending STARTING snapshot, surrogate takes over start');
+      setTimeout(() => { this.startVpnFromSnapshot(); }, 300);
+    }
     // v7: 不再 connectServiceExtensionAbility 绑定 VPN 扩展。BettboxVpnAbility
     // 全部建链在 onCreate(want)，替身在正式 startVpn 前绑定会把扩展实例以空
     // want 提前创建（无 vpnConfig 直接报失败），随后 startVpnExtensionAbility
@@ -71,7 +85,7 @@ export default class KeepAliveAbility extends UIAbility {
     hilog.warn(DOMAIN, TAG, 'onDestroy: keep-alive surrogate stopped');
     KeepAliveAbility.running = false;
     if (this.heartbeatId >= 0) { clearInterval(this.heartbeatId); this.heartbeatId = -1; }
-    KeepAliveStore.write({ surrogateHeartbeatAt: 0 });
+    KeepAliveStore.write({ surrogateHeartbeatAt: 0, anchorUp: false });
     if (this.subscriber) {
       commonEventManager.unsubscribe(this.subscriber, () => {});
       this.subscriber = null;
@@ -131,9 +145,73 @@ export default class KeepAliveAbility extends UIAbility {
     this.vpnBoundSession = '';
   }
 
+  /**
+   * v10 持有者转移（对齐 FlClash TempAbility.connect / 1.20.3 锚点）：
+   * VPN 扩展由替身启动并绑定持有，不再由 Entry 启动。用户实测划掉替身卡
+   * VPN 还在、划掉主界面卡就结束，证明 Entry 是持有者；转移后划掉主界面
+   * 只终止 Entry，替身 mission+长时任务托住主进程与隧道。
+   */
+  private startingVpn: boolean = false;
+  private startVpnFromSnapshot(): void {
+    if (this.startingVpn || this.destroying) return;
+    const snap = KeepAliveStore.read();
+    if (snap.vpnConfig.length === 0 || snap.sessionId.length === 0) {
+      hilog.warn(DOMAIN, TAG, 'v10 start request but snapshot empty');
+      return;
+    }
+    this.startingVpn = true;
+    this.userStopped = false;
+    this.rebuildBudget = 3;
+    KeepAliveStore.write({ holder: 'surrogate', anchorUp: true });
+    hilog.warn(DOMAIN, TAG, 'v10 surrogate starting VPN session=%{public}s', snap.sessionId);
+    vpnExtension.startVpnExtensionAbility({
+      bundleName: 'com.appshub.bettboxxx',
+      abilityName: 'BettboxVpnAbility',
+      parameters: {
+        'vpnConfig': snap.vpnConfig,
+        'sockPath': snap.sockPath,
+        'corePayload': snap.corePayload,
+        'sessionId': snap.sessionId
+      }
+    }).then(() => {
+      hilog.warn(DOMAIN, TAG, 'v10 surrogate startVpnExtensionAbility ok, binding');
+      this.bindVpnExtensionNow(snap.sessionId);
+    }).catch((e: Error) => {
+      hilog.error(DOMAIN, TAG, 'v10 surrogate start VPN failed: %{public}s', JSON.stringify(e));
+    }).finally(() => { this.startingVpn = false; });
+  }
+
+  private bindVpnExtensionNow(sessionId: string): void {
+    if (this.vpnBindId >= 0) return;
+    try {
+      const id = this.context.connectServiceExtensionAbility({
+        bundleName: 'com.appshub.bettboxxx',
+        abilityName: 'BettboxVpnAbility',
+        parameters: { 'hostBinding': true, 'sessionId': sessionId }
+      }, {
+        onConnect: (element, remote) => {
+          hilog.warn(DOMAIN, TAG, 'v10 vpn extension bound to surrogate session=%{public}s', sessionId);
+        },
+        onDisconnect: (element) => {
+          hilog.warn(DOMAIN, TAG, 'v10 vpn bind disconnected');
+          this.vpnBindId = -1;
+          this.vpnBoundSession = '';
+        },
+        onFailed: (code) => {
+          hilog.warn(DOMAIN, TAG, 'v10 vpn bind failed code=%{public}d', code);
+          this.vpnBindId = -1;
+        }
+      });
+      this.vpnBindId = id;
+      this.vpnBoundSession = sessionId;
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'v10 bind threw: %{public}s', JSON.stringify(e));
+    }
+  }
+
   private subscribeStopEvents(): void {
     const info: commonEventManager.CommonEventSubscribeInfo = {
-      events: [EVENT_VPN_STOPPED, EVENT_KEEPALIVE_STOP]
+      events: [EVENT_VPN_STOPPED, EVENT_KEEPALIVE_STOP, EVENT_VPN_START_REQUEST]
     };
     commonEventManager.createSubscriber(info,
       (err: BusinessError, subscriber: commonEventManager.CommonEventSubscriber) => {
@@ -147,7 +225,11 @@ export default class KeepAliveAbility extends UIAbility {
             if (subErr) {
               return;
             }
-            hilog.warn(DOMAIN, TAG, 'stop event received: %{public}s', data.event);
+            hilog.warn(DOMAIN, TAG, 'event received: %{public}s', data.event);
+            if (data.event === EVENT_VPN_START_REQUEST) {
+              this.startVpnFromSnapshot();
+              return;
+            }
             if (data.event === EVENT_KEEPALIVE_STOP) {
               this.userStopped = true;
               this.selfDestroy();

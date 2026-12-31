@@ -103,6 +103,12 @@ class Service {
 
 
   Future<bool?> _startVpnInternal() async {
+    // v12 幂等：划掉重开后 VPN 已由替身持有时只接管，绝不重复启动。
+    if (system.isOhos && await getStatus()) {
+      commonPrint.warn('v12 startVpn skipped, VPN already running (adopted)');
+      await clashCore.useRemoteKernel();
+      return true;
+    }
     final options = await clashCore.getAndroidVpnOptions();
     String sockPath = '';
     if (system.isOhos) {

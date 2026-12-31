@@ -961,14 +961,14 @@ class OtherSettingView extends StatefulWidget {
 
 class _OtherSettingViewState extends State<OtherSettingView>
     with WidgetsBindingObserver {
-  bool _showBatteryOptimization =
-      system.isAndroid && app.ignoringBatteryOptimizations == false;
+  bool _showBatteryOptimization = system.isOhos ||
+      (system.isAndroid && app.ignoringBatteryOptimizations == false);
   bool _isWaitingForSettings = false;
 
   @override
   void initState() {
     super.initState();
-    if (!system.isAndroid) return;
+    if (!system.isAndroid && !system.isOhos) return;
     WidgetsBinding.instance.addObserver(this);
     _checkBatteryOptimization();
   }

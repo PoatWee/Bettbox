@@ -104,7 +104,9 @@ func (c Cors) Apply(r chi.Router) {
 }
 
 func ReCreateServer(cfg *Config) {
-	go func() {
+	// v17: 同步执行。异步时 setupConfig 的 ReCreate 与让出端口的 StopServer
+	// 顺序不保证，主进程可能在 Stop 后又抢绑空控制器。
+	func() {
 		serverMu.Lock()
 		defer serverMu.Unlock()
 		key := fmt.Sprintf("%#v", *cfg)
@@ -128,7 +130,7 @@ func ReCreateServer(cfg *Config) {
 // 先绑的主进程核心没有 TUN 连接，面板打到它就看不到连接。VPN 通后主进程
 // 调 StopServer 让出端口，扩展进程靠自愈重试接管，面板后端才是真数据面。
 func StopServer() {
-	go func() {
+	func() {
 		serverMu.Lock()
 		defer serverMu.Unlock()
 		retryGen++
@@ -256,7 +258,8 @@ func start(cfg *Config) {
 			// 必须自愈重绑，否则面板后端永久连不上。
 			gen := retryGen
 			go func() {
-				for i := 0; i < 300; i++ {
+				for i := 0; ; i++ {
+					// v17: 不限次重试，主进程可能长时间持有端口
 					time.Sleep(2 * time.Second)
 					serverMu.Lock()
 					if gen != retryGen || httpListener != nil || lastCfg == nil || lastCfg.Addr == "" {

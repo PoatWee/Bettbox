@@ -195,6 +195,8 @@ export default class BettboxVpnAbility extends VpnExtensionAbility {
           coreInExtension = false;
         }
       }
+      hilog.warn(DOMAIN, TAG, 'coreInExtension=%{public}s (false=fallback fd bridge, swipe will kill)',
+        `${coreInExtension}`);
       const sockPath = coreInExtension ? undefined : want.parameters?.['sockPath'] as string | undefined;
       // sockPath 是主进程建的抽象命名空间 socket（@name）：
       // 真机实测 release 下 VPN 扩展处于隔离 SELinux 域，文件型 socket 的
@@ -429,7 +431,7 @@ export default class BettboxVpnAbility extends VpnExtensionAbility {
 
 
   onDestroy(): void {
-    hilog.info(DOMAIN, TAG, 'BettboxVpnAbility onDestroy (session=%{public}s)', this.activeSessionId);
+    hilog.warn(DOMAIN, TAG, 'BettboxVpnAbility onDestroy (session=%{public}s)', this.activeSessionId);
     // 后台保活由主进程 UIAbility 负责：官方约束「Stage 模型下长时任务仅支持 UIAbility 申请」，
     // 扩展申请必然 401。这里只做 VPN 自身的清理。
     try { entry.coreStop(); } catch (e) {}

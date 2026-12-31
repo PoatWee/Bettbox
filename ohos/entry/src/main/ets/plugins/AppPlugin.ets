@@ -20,6 +20,7 @@ import commonEventManager from '@ohos.commonEventManager';
 import { fileIo as fs, picker } from '@kit.CoreFileKit';
 import { formProvider } from '@kit.FormKit';
 import KeepAliveAbility, { EVENT_KEEPALIVE_STOP } from '../keepalive/KeepAliveAbility';
+import { KeepAliveStore } from '../keepalive/KeepAliveStore';
 
 const DOMAIN = 0x0001;
 const TAG = 'AppPlugin';
@@ -428,6 +429,7 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
         const value = (call.argument('value') as boolean | undefined) ?? false;
         const prevValue = AppPlugin.excludeFromRecents;
         AppPlugin.excludeFromRecents = value;
+        if (this.context) { KeepAliveStore.init(this.context.filesDir); KeepAliveStore.write({ excludeFromRecents: value }); }
         hilog.warn(DOMAIN, TAG, 'excludeFromRecents=%{public}s', `${value}`);
         if (!value) {
           // 关闭隐藏：复位预览标记，下次开启可再弹一次
@@ -665,10 +667,10 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
       this.startKeepAliveWatchdog();
       // 卡片保活：每轮 VPN 会话置待弹标记，隐藏状态已同步则立即弹，
       // 尚未同步则等 updateExcludeFromRecents 到达后由统一判定补弹
-      // 每轮 VPN 启动都重新判定：替身与主界面同进程，isRunning 可靠；
-      // 替身已活则 maybeOpen 内跳过，替身没活（划掉后重开/关开）必弹。
-      AppPlugin.cardPreviewShown = false;
-      AppPlugin.cardPreviewPending = true;
+      if (!wasKeepAliveDesired) {
+        AppPlugin.cardPreviewShown = false;
+        AppPlugin.cardPreviewPending = true;
+      }
       this.maybeOpenKeepAliveCardPreview();
       result.success(true);
     } catch (err) {
@@ -1218,13 +1220,9 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
    * 用户退出预览即可，无需真的添加卡片。替身已在运行则不重复弹。
    */
   private maybeOpenKeepAliveCardPreview(): void {
-    // 不再以 hidden（从最近任务隐藏）为门控：Bettboxxx 的保活目的就是
-    // 划掉后台后替身接管，用户没开 hidden 时旧逻辑永不弹卡片、替身永不
-    // 拉起，划掉即死。VPN 每轮会话必弹一次，shown 防循环。
     if (!this.context || !AppPlugin.keepAliveDesired
-      || !AppPlugin.cardPreviewPending
-      || AppPlugin.cardPreviewShown
-      || KeepAliveAbility.isRunning()) {
+      || !AppPlugin.excludeFromRecents || !AppPlugin.cardPreviewPending
+      || AppPlugin.cardPreviewShown) {
       return;
     }
     const now = Date.now();

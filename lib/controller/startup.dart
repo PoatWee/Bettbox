@@ -337,6 +337,9 @@ extension AppControllerStartup on AppController {
       // 失败，失败清理又 stop 掉原 VPN，表现为启动失败+流量0）。
       // 远程 runTime 读不到也不能否定接管，用当前时间兜底显示。
       if (system.isOhos && (await vpn_service.service?.getStatus() ?? false)) {
+        // v17: 新主进程的 controllerSuppressed 默认 false，setupConfig 会
+        // 抢绑 9090 空控制器。先让出，扩展核心才能接管面板后端。
+        ClashOhosLib().setExternalControllerEnabled(false);
         await clashCore.useRemoteKernel();
         await globalState.updateStartTime();
         globalState.startTime ??= DateTime.now();

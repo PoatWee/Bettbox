@@ -6,6 +6,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <cstring>
+#include <cstdlib>
 #include <cerrno>
 #include <cstddef>
 #include <string>
@@ -260,6 +261,8 @@ napi_value CoreStart(napi_env env, napi_callback_info info) {
     }
     if (!LoadCore()) return IntResult(env, -ENOENT);
     g_setRemoteMode(1);
+    // v18: 标记扩展核心，控制器端口错开 +10000，主进程原端口反向代理
+    setenv("BETTBOX_REMOTE_KERNEL", "1", 1);
     InvokeAction("ext-init", "initClash", initJson);
     InvokeAction("ext-state", "setState", stateJson);
     InvokeAction("ext-setup", "setupConfig", setupJson);

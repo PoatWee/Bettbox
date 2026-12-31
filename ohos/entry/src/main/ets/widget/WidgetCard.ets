@@ -11,14 +11,6 @@
 struct WidgetCard {
   // 防重入：卡片预览/刷新可能多次触发 aboutToAppear，
   // 拉起替身只做一次，避免反复 call 造成预览闪烁循环
-  aboutToAppear(): void {
-    // v6: 去静态防重入。form 进程常驻，静态标记使第二次起永不 call 替身；
-    // 替身 singleton/standard 重复 call 不多开，对齐 FlClash 每次 onAppear 都 call。
-    postCardAction(this, {
-      action: 'call',
-      abilityName: 'KeepAliveAbility'
-    });
-  }
 
   build() {
     Column() {
@@ -32,6 +24,16 @@ struct WidgetCard {
     .height('100%')
     .justifyContent(FlexAlign.Center)
     .alignItems(HorizontalAlign.Center)
+    .onAppear(() => {
+      // v10: 对齐 FlClash——call 必须带 bundleName + params.method，
+      // 缺 method 时系统不触发替身 callee，替身可能根本没被拉起。
+      postCardAction(this, {
+        action: 'call',
+        bundleName: 'com.appshub.bettboxxx',
+        abilityName: 'KeepAliveAbility',
+        params: { method: 'keepAlive' }
+      });
+    })
     .onClick(() => {
       postCardAction(this, {
         action: 'router',

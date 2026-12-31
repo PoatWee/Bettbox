@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 
 import '../clash/core.dart';
 import '../clash/ohos.dart';
+import '../models/core.dart';
 
 typedef NativeEventCallback = Future<void> Function(
   String method,
@@ -122,11 +123,39 @@ class Service {
       }
     }
 
+    // 二期：捕获内核 payload 下发 VPN 扩展，内核在扩展进程启动，
+    // 主界面被划掉后数据面存活；扩展启动失败回退旧 TUN fd 交接。
+    String corePayload = '';
+    if (system.isOhos) {
+      try {
+        final profile = globalState.config.currentProfile;
+        if (profile != null) {
+          final setup = await globalState.buildSetupParams(
+            patchConfig: globalState.config.patchClashConfig,
+            profile: profile,
+          );
+          corePayload = json.encode({
+            'init': json.encode(
+              InitParams(
+                homeDir: await appPath.homeDirPath,
+                version: await system.version,
+              ),
+            ),
+            'state': json.encode(globalState.getCoreState()),
+            'setup': json.encode(setup),
+            'rpcSock': '@bettbox_core_xx',
+          });
+        }
+      } catch (e) {
+        commonPrint.log('core payload capture failed, fallback fd bridge: $e');
+      }
+    }
     dynamic result;
     try {
       result = await methodChannel.invokeMethod('startVpn', {
         'data': json.encode(options),
         'sockPath': sockPath,
+        'corePayload': corePayload,
       });
     } catch (e) {
       // 鸿蒙原生启动失败会走 PlatformException，同时经 'vpnStartFailed' 事件通知状态回滚
@@ -135,8 +164,10 @@ class Service {
     }
     if (system.isOhos) {
       // 鸿蒙原生返回的是 vNIC 的 fd；0/1/2 是标准输入输出，不可能是有效 fd
-      if (result is int) {
-        return result > 2;
+      if (result is int && result > 2) {
+        // 内核已在扩展进程启动则切远程控制面；连不上保持本地（fd 交接回退路径）
+        unawaited(clashCore.useRemoteKernel());
+        return true;
       }
       return false;
     }
@@ -147,6 +178,7 @@ class Service {
     // 停止时取消「启动中」标记：允许随后立即重新启动
     _startingVpn = null;
     if (system.isOhos) {
+      clashCore.useLocalKernel();
       ClashOhosLib().stopTun();
     }
     return await methodChannel.invokeMethod<bool>('stopVpn');

@@ -176,15 +176,11 @@ class Service {
       // 鸿蒙原生返回的是 vNIC 的 fd；0/1/2 是标准输入输出，不可能是有效 fd
       if (result is int && result > 2) {
         // 内核已在扩展进程启动则切远程控制面；连不上保持本地（fd 交接回退路径）
-        unawaited(
-          clashCore.useRemoteKernel().then((remote) {
-            if (remote) {
-              // v16: 主进程让出控制器端口，扩展核心自愈重试接管面板后端，
-              // 否则面板打到主进程空核心看不到 TUN 连接
-              ClashOhosLib().setExternalControllerEnabled(false);
-            }
-          }),
-        );
+        // v17: 等远程内核接管并让出控制器后再返回，避免 UI/面板先打到
+        // 本地空核心且之后无人纠正。
+        if (await clashCore.useRemoteKernel()) {
+          ClashOhosLib().setExternalControllerEnabled(false);
+        }
         return true;
       }
       return false;

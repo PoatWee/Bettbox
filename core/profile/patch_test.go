@@ -829,3 +829,25 @@ rules:
 		}
 	}
 }
+
+func TestApplyPatchKeepsProfileExternalController(t *testing.T) {
+	rawCfg := parsePatchProfile(t, "external-controller: 0.0.0.0:19090\nsecret: profile-secret\n")
+	params := patchParams(t, `{"general":{"external-controller":"127.0.0.1:9090","secret":"app-secret"}}`)
+	if _, err := ApplyPatch(rawCfg, params); err != nil {
+		t.Fatal(err)
+	}
+	if rawCfg.ExternalController != "0.0.0.0:19090" {
+		t.Errorf("external-controller = %q, want profile value 0.0.0.0:19090", rawCfg.ExternalController)
+	}
+	if rawCfg.Secret != "profile-secret" {
+		t.Errorf("secret = %q, want profile secret", rawCfg.Secret)
+	}
+	// profile 未写时用应用设置兜底
+	rawCfg2 := parsePatchProfile(t, "mixed-port: 7890\n")
+	if _, err := ApplyPatch(rawCfg2, params); err != nil {
+		t.Fatal(err)
+	}
+	if rawCfg2.ExternalController != "127.0.0.1:9090" {
+		t.Errorf("fallback external-controller = %q, want app value", rawCfg2.ExternalController)
+	}
+}

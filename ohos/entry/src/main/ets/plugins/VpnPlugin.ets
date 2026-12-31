@@ -149,19 +149,13 @@ export default class VpnPlugin implements FlutterPlugin, MethodCallHandler {
         break;
 
       case 'isServiceEngineRunning':
-        result.success(this.isRunning);
+        result.success(await this.adoptRunningVpn());
         break;
 
       case 'status':
-        if (this.isRunning && !this.isStartingVpn && !this.isStoppingVpn) {
-          const alive = await this.hasActiveVpnNet();
-          if (!alive) {
-            hilog.warn(DOMAIN, TAG, 'status check: OS VPN interface missing, reconciling to stopped');
-            this.isRunning = false;
-            this.activeSessionId = '';
-          }
-        }
-        result.success(this.isRunning);
+        // v11 重开接管：新进程 isRunning=false，但系统 VPN 还在（替身持有），
+        // 旧版直接报 false -> Dart 误判异常退出并关 VPN。先认领再报。
+        result.success(await this.adoptRunningVpn());
         break;
 
       case 'smartStop':
@@ -206,6 +200,29 @@ export default class VpnPlugin implements FlutterPlugin, MethodCallHandler {
         result.notImplemented();
         break;
     }
+  }
+
+  /** v11: 系统 VPN 接口存在且快照 RUNNING 时认领为本进程状态，不关不重启 */
+  private async adoptRunningVpn(): Promise<boolean> {
+    if (this.isStartingVpn || this.isStoppingVpn) return this.isRunning;
+    const alive = await this.hasActiveVpnNet();
+    if (alive && !this.isRunning) {
+      if (this.context) {
+        KeepAliveStore.init(this.context.filesDir);
+        const snap = KeepAliveStore.read();
+        if (snap.runState === 'RUNNING') {
+          this.isRunning = true;
+          this.activeSessionId = snap.sessionId;
+          hilog.warn(DOMAIN, TAG, 'v11 adopted running VPN session=%{public}s holder=%{public}s',
+            snap.sessionId, snap.holder);
+        }
+      }
+    } else if (!alive && this.isRunning) {
+      hilog.warn(DOMAIN, TAG, 'status check: OS VPN interface missing, reconciling to stopped');
+      this.isRunning = false;
+      this.activeSessionId = '';
+    }
+    return this.isRunning;
   }
 
   private async startVpnInternal(configStr: string, sockPath: string, corePayload: string = ''): Promise<number> {

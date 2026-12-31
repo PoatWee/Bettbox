@@ -215,7 +215,7 @@ func start(cfg *Config) {
 		l, err := listenWithRetry(lc, "tcp", cfg.Addr)
 		if err != nil {
 			currentCfgKey = ""
-			log.Errorln("External controller listen error: %s", err)
+			log.Warnln("External controller listen skipped (port held by another core/app): %s", err)
 			return
 		}
 		log.Infoln("RESTful API listening at: %s", l.Addr().String())

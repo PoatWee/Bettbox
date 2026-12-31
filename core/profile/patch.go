@@ -89,6 +89,10 @@ func hasPatchValue(data json.RawMessage) bool {
 	return len(data) > 0 && string(data) != "null"
 }
 
+// ProfileExternalController 记录 profile 自带的 external-controller，
+// updateConfig 热更新时据此拒绝应用设置覆盖（与 patchGeneral 语义一致）。
+var ProfileExternalController string
+
 const defaultGlobalUA = "ClashMetaForAndroid/2.12.33 Bettbox"
 
 func ApplyPatch(raw *config.RawConfig, params *PatchParams) (string, error) {
@@ -163,6 +167,7 @@ func patchGeneral(raw *config.RawConfig, data json.RawMessage, defaults *config.
 	// 导致控制器监听地址与用户配置不一致（端口占用提示对不上配置）。
 	// profile 未写时才用应用设置兜底。
 	profileController := strings.TrimSpace(raw.ExternalController)
+	ProfileExternalController = profileController
 	profileSecret := raw.Secret
 	defer func() {
 		if profileController != "" {

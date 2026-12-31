@@ -172,7 +172,30 @@ export default class BettboxVpnAbility extends VpnExtensionAbility {
         hilog.error(DOMAIN, TAG, 'protectProcessNet unavailable: traffic loop protection is degraded');
       }
 
-      const sockPath = want.parameters?.['sockPath'] as string | undefined;
+      // 二期：内核在扩展进程启动，TUN fd 本地直达；失败回退旧 fd 交接主进程。
+      const corePayload = want.parameters?.['corePayload'] as string | undefined;
+      let coreInExtension = false;
+      if (corePayload && corePayload.length > 0) {
+        try {
+          const payload = JSON.parse(corePayload) as Record<string, string>;
+          const startRes = entry.coreStart(payload['init'] ?? '', payload['state'] ?? '',
+            payload['setup'] ?? '', payload['rpcSock'] ?? '@bettbox_core_xx');
+          hilog.warn(DOMAIN, TAG, 'coreStart in extension result=%{public}d', startRes);
+          if (startRes === 0) {
+            // setupConfig 在 Go 侧异步执行，等 currentConfig 生效再 startTUN，带重试
+            for (let attempt = 0; attempt < 20 && !coreInExtension; attempt++) {
+              await new Promise<void>((resolve) => { setTimeout(() => resolve(), 500); });
+              const tunRes = entry.coreStartTun(tunFd);
+              hilog.warn(DOMAIN, TAG, 'coreStartTun attempt=%{public}d result=%{public}d', attempt, tunRes);
+              coreInExtension = tunRes === 0;
+            }
+          }
+        } catch (e) {
+          hilog.error(DOMAIN, TAG, 'core in extension failed, fallback fd bridge: %{public}s', JSON.stringify(e));
+          coreInExtension = false;
+        }
+      }
+      const sockPath = coreInExtension ? undefined : want.parameters?.['sockPath'] as string | undefined;
       // sockPath 是主进程建的抽象命名空间 socket（@name）：
       // 真机实测 release 下 VPN 扩展处于隔离 SELinux 域，文件型 socket 的
       // connect 一律 EACCES(-13)，只有抽象 socket（无文件 inode）能完成 fd 交接。
@@ -409,6 +432,7 @@ export default class BettboxVpnAbility extends VpnExtensionAbility {
     hilog.info(DOMAIN, TAG, 'BettboxVpnAbility onDestroy (session=%{public}s)', this.activeSessionId);
     // 后台保活由主进程 UIAbility 负责：官方约束「Stage 模型下长时任务仅支持 UIAbility 申请」，
     // 扩展申请必然 401。这里只做 VPN 自身的清理。
+    try { entry.coreStop(); } catch (e) {}
     if (this.vpnConnection) {
       this.vpnConnection.destroy().catch((err: Error) => {
         hilog.error(DOMAIN, TAG, 'destroy vpnConnection failed: %{public}s', JSON.stringify(err));

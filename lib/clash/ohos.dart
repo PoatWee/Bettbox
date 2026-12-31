@@ -111,6 +111,10 @@ class ClashOhosLib extends ClashHandlerInterface with AndroidClashInterface {
     } catch (_) {}
   }
 
+  void setExternalControllerEnabled(bool enabled) {
+    _handler.setExternalControllerEnabled(enabled);
+  }
+
   int listenTunBridge(String sockPath) {
     try {
       return _handler.listenTunBridge(sockPath);

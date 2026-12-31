@@ -19,6 +19,7 @@ import {
   EVENT_VPN_STOPPED
 } from '../vpnability/BettboxVpnAbility';
 import { KeepAliveStore } from '../keepalive/KeepAliveStore';
+import { EVENT_VPN_START_REQUEST } from '../keepalive/KeepAliveAbility';
 
 const DOMAIN = 0x0001;
 const TAG = 'VpnPlugin';
@@ -213,7 +214,7 @@ export default class VpnPlugin implements FlutterPlugin, MethodCallHandler {
     this.isStartingVpn = true;
     this.activeSessionId = sessionId;
     // v7: 启动开始即清旧 RUNNING 快照，防替身探活拿上一会话配置并发重建抢占
-    if (this.context) { KeepAliveStore.init(this.context.filesDir); KeepAliveStore.write({ runState: 'STARTING', sessionId: sessionId }); }
+    if (this.context) { KeepAliveStore.init(this.context.filesDir); KeepAliveStore.write({ runState: 'STARTING', sessionId: sessionId, vpnConfig: configStr, corePayload: corePayload, sockPath: sockPath }); }
     hilog.warn(DOMAIN, TAG, 'v7 startVpn begin session=%{public}s snapshot=STARTING', sessionId);
 
     try {
@@ -271,8 +272,23 @@ export default class VpnPlugin implements FlutterPlugin, MethodCallHandler {
         }
       };
 
-      hilog.info(DOMAIN, TAG, 'Calling startVpnExtensionAbility (session=%{public}s)...', sessionId);
-      await vpnExtension.startVpnExtensionAbility(want);
+      // v10 持有者转移：替身锚点就位时由替身启动并持有 VPN 扩展，
+      // Entry 只等 TUN_CREATED。替身不在（隐藏关/卡未弹）才 Entry 直启兜底。
+      const snapBefore = KeepAliveStore.read();
+      if (snapBefore.anchorUp && KeepAliveStore.surrogateAlive()) {
+        hilog.warn(DOMAIN, TAG, 'v10 delegating VPN start to surrogate holder session=%{public}s', sessionId);
+        KeepAliveStore.write({ holder: 'surrogate' });
+        commonEventManager.publish(EVENT_VPN_START_REQUEST, {
+          bundleName: 'com.appshub.bettboxxx',
+          parameters: { 'sessionId': sessionId }
+        }, (err: BusinessError | null) => {
+          if (err) hilog.warn(DOMAIN, TAG, 'v10 publish start request failed: %{public}s', JSON.stringify(err));
+        });
+      } else {
+        hilog.warn(DOMAIN, TAG, 'v10 surrogate not up (anchorUp=%{public}s), Entry starts VPN fallback', `${snapBefore.anchorUp}`);
+        KeepAliveStore.write({ holder: 'entry' });
+        await vpnExtension.startVpnExtensionAbility(want);
+      }
 
       let tunFd = 0;
       try {
@@ -322,7 +338,7 @@ export default class VpnPlugin implements FlutterPlugin, MethodCallHandler {
       this.isStoppingVpn = false;
     }
     this.isRunning = false;
-    if (this.context) { KeepAliveStore.init(this.context.filesDir); KeepAliveStore.write({ runState: 'STOPPED', sessionId: '' }); }
+    if (this.context) { KeepAliveStore.init(this.context.filesDir); KeepAliveStore.write({ runState: 'STOPPED', sessionId: '', holder: '' }); }
     this.notifyRunState('STOP');
   }
 

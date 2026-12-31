@@ -23,6 +23,7 @@ export interface KeepAliveSnapshot {
   sessionId: string;
   surrogateHeartbeatAt: number;
   updatedAt: number;
+  runStateAt: number; // runState 最近一次变更时间，探活宽限用（心跳不刷新它）
 }
 
 function emptySnapshot(): KeepAliveSnapshot {
@@ -34,7 +35,8 @@ function emptySnapshot(): KeepAliveSnapshot {
     corePayload: '',
     sessionId: '',
     surrogateHeartbeatAt: 0,
-    updatedAt: 0
+    updatedAt: 0,
+    runStateAt: 0
   };
 }
 
@@ -72,6 +74,7 @@ export class KeepAliveStore {
         snap.sessionId = parsed.sessionId ?? '';
         snap.surrogateHeartbeatAt = parsed.surrogateHeartbeatAt ?? 0;
         snap.updatedAt = parsed.updatedAt ?? 0;
+        snap.runStateAt = parsed.runStateAt ?? 0;
         return snap;
       } finally {
         fs.closeSync(file);
@@ -87,7 +90,7 @@ export class KeepAliveStore {
     }
     try {
       const snap = KeepAliveStore.read();
-      if (patch.runState !== undefined) snap.runState = patch.runState;
+      if (patch.runState !== undefined && patch.runState !== snap.runState) { snap.runState = patch.runState; snap.runStateAt = Date.now(); }
       if (patch.excludeFromRecents !== undefined) snap.excludeFromRecents = patch.excludeFromRecents;
       if (patch.externalController !== undefined) snap.externalController = patch.externalController;
       if (patch.vpnConfig !== undefined) snap.vpnConfig = patch.vpnConfig;

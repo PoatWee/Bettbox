@@ -125,12 +125,12 @@ extension GlobalStateTasks on GlobalState {
         }
         return;
       }
-      if (isStart) return;
-      // v12 重开接管：系统 VPN 在跑即接管，不重复启动；远程 runTime
-      // 读不到时用当前时间兜底，不能因此判定未启动。
-      if (system.isOhos) {
+      if (system.isOhos && !clashCore.isRemoteKernel) {
+        // v17: 已启动但控制面还停在本地空核心时也要纠正，并让出控制器。
+        ClashOhosLib().setExternalControllerEnabled(false);
         await clashCore.useRemoteKernel();
       }
+      if (isStart) return;
       await updateStartTime();
       startTime ??= DateTime.now();
       appController.ref.read(runTimeProvider.notifier).value =

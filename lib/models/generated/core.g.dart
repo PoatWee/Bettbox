@@ -363,6 +363,7 @@ const _$ActionMethodEnumMap = {
   ActionMethod.getExternalProviders: 'getExternalProviders',
   ActionMethod.getExternalProvider: 'getExternalProvider',
   ActionMethod.updateGeoData: 'updateGeoData',
+  ActionMethod.getGeoDataInfo: 'getGeoDataInfo',
   ActionMethod.updateExternalProvider: 'updateExternalProvider',
   ActionMethod.sideLoadExternalProvider: 'sideLoadExternalProvider',
   ActionMethod.startLog: 'startLog',

@@ -83,6 +83,8 @@ mixin ClashInterface {
 
   Future<String> updateGeoData(UpdateGeoDataParams params);
 
+  Future<String> getGeoDataInfo();
+
   Future<String> sideLoadExternalProvider({
     required String providerName,
     required String data,
@@ -584,6 +586,11 @@ abstract class ClashHandlerInterface with ClashInterface {
       data: json.encode(params),
       timeout: Duration(minutes: 1),
     );
+  }
+
+  @override
+  Future<String> getGeoDataInfo() {
+    return invoke<String>(method: ActionMethod.getGeoDataInfo);
   }
 
   @override

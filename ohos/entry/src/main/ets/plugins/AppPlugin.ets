@@ -176,6 +176,7 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
   private static cardPreviewPending: boolean = false;
   /** 上次弹预览失败时间戳，仅失败重试防热循环用，不挡正常触发 */
   private static cardPreviewFailAt: number = 0;
+  private static cardPreviewShownAt: number = 0;
   /** 最近一次实际生效的模式（供 EntryAbility.onBackground 补申请时复用，避免改变用户所选类型） */
   private static keepAliveModesSnapshot: string[] = [];
   /** 最近一次申请的模式，重申请时沿用 */
@@ -1247,6 +1248,13 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
     if (now - AppPlugin.cardPreviewFailAt < 5000) {
       return;
     }
+    // v7 防重复弹卡：启动失败后 Dart 重试会再次 startBackgroundTask，
+    // 90 秒内已弹过不再弹，替身已直启不依赖卡片。
+    if (AppPlugin.cardPreviewShownAt > 0 && now - AppPlugin.cardPreviewShownAt < 90000) {
+      hilog.warn(DOMAIN, TAG, 'v7 card preview suppressed (shown %d ms ago)', now - AppPlugin.cardPreviewShownAt);
+      AppPlugin.cardPreviewPending = false;
+      return;
+    }
     // v6: 先同应用直启替身（前台启动不受后台限制），卡片预览作兜底拉起。
     // v5 划掉即停根因链：弹卡被 hidden 门控 + 卡片静态防重入，替身从未拉起，
     // 主进程被划掉杀掉后无人持有长时任务、无人重建。
@@ -1270,6 +1278,7 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
         }
       };
       formProvider.openFormManager(want);
+      AppPlugin.cardPreviewShownAt = now;
       AppPlugin.cardPreviewShown = true;
       AppPlugin.cardPreviewPending = false;
       hilog.warn(DOMAIN, TAG, 'keep-alive card preview opened');

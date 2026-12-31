@@ -247,6 +247,7 @@ export default class VpnPlugin implements FlutterPlugin, MethodCallHandler {
             if (data.event === EVENT_VPN_TUN_CREATED) {
               clearTimeout(timer);
               commonEventManager.unsubscribe(subscriber, (unsubErr: BusinessError | null) => {});
+              hilog.warn(DOMAIN, TAG, 'v9 TUN_CREATED coreInExtension=%{public}s', `${!!data.parameters?.['coreInExtension']}`);
               resolve(data.code ?? 0);
             } else if (data.event === EVENT_VPN_START_FAILED) {
               // 建链失败必须走 reject：此前该分支被 resolve(data.code) 抢先命中，

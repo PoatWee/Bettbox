@@ -323,6 +323,11 @@ extension AppControllerStartup on AppController {
     final restartAutoStart = await _takeRestartAutoStart();
 
     if (system.isMobile) {
+      // v11 重开接管：系统 VPN 还在（替身持有）时先切扩展远程内核，
+      // 再读 runTime；否则误判异常退出、恢复流程把 VPN 关掉。
+      if (system.isOhos && (await vpn_service.service?.getStatus() ?? false)) {
+        await clashCore.useRemoteKernel();
+      }
       await globalState.updateStartTime();
       if (globalState.isStart && _ref.read(runTimeProvider) == null) {
         _ref.read(runTimeProvider.notifier).value = 0;

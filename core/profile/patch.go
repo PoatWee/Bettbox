@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -158,6 +159,20 @@ func patchSection[T any](dst *T, fallback T, data json.RawMessage, name string) 
 	return nil
 }
 
+// offsetControllerPort 控制器端口 +10000（扩展核心错开主进程代理端口）。
+func offsetControllerPort(addr string) string {
+	addr = strings.TrimSpace(addr)
+	i := strings.LastIndex(addr, ":")
+	if i < 0 {
+		return addr
+	}
+	port, err := strconv.Atoi(addr[i+1:])
+	if err != nil || port <= 0 || port+10000 > 65535 {
+		return addr
+	}
+	return addr[:i+1] + strconv.Itoa(port+10000)
+}
+
 func patchGeneral(raw *config.RawConfig, data json.RawMessage, defaults *config.RawConfig) error {
 	if raw.GlobalUA == defaults.GlobalUA {
 		raw.GlobalUA = defaultGlobalUA
@@ -175,6 +190,11 @@ func patchGeneral(raw *config.RawConfig, data json.RawMessage, defaults *config.
 			if profileSecret != "" {
 				raw.Secret = profileSecret
 			}
+		}
+		// v18: VPN 扩展核心控制器错开 +10000，主进程在原端口反向代理过来，
+		// 双进程不再抢绑同一端口（v16/v17 让出抢绑真机面板仍不通）。
+		if os.Getenv("BETTBOX_REMOTE_KERNEL") == "1" {
+			raw.ExternalController = offsetControllerPort(raw.ExternalController)
 		}
 	}()
 	if hasPatchValue(data) {

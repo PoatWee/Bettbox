@@ -1255,18 +1255,8 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
       AppPlugin.cardPreviewPending = false;
       return;
     }
-    // v6: 先同应用直启替身（前台启动不受后台限制），卡片预览作兜底拉起。
-    // v5 划掉即停根因链：弹卡被 hidden 门控 + 卡片静态防重入，替身从未拉起，
-    // 主进程被划掉杀掉后无人持有长时任务、无人重建。
-    this.context.startAbility({
-      bundleName: 'com.appshub.bettboxxx',
-      abilityName: 'KeepAliveAbility'
-    }).then(() => {
-      hilog.warn(DOMAIN, TAG, 'keep-alive surrogate direct-started');
-    }).catch((err: BusinessError) => {
-      hilog.warn(DOMAIN, TAG, 'surrogate direct start failed (card fallback): %{public}s',
-        JSON.stringify(err));
-    });
+    // v9: 不再 startAbility 直启替身——直启会给替身建最近任务卡（偶发双卡），
+    // 且与卡片 call 竞态。借鉴 1.20.3：只弹卡片预览，预览渲染 call 拉起替身，后台一张卡。
     try {
       const want: Want = {
         bundleName: 'com.appshub.bettboxxx',

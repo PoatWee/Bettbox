@@ -220,6 +220,17 @@ class ClashLibHandler {
     clashFFI.stopTun();
   }
 
+  void setExternalControllerEnabled(bool enabled) {
+    try {
+      final fnPtr = lib.lookup<NativeFunction<Void Function(Int)>>(
+        'setExternalControllerEnabled',
+      );
+      fnPtr.asFunction<void Function(int)>()(enabled ? 1 : 0);
+    } catch (e) {
+      commonPrint.log('setExternalControllerEnabled error: $e');
+    }
+  }
+
   int listenTunBridge(String sockPath) {
     try {
       final listenPtr = lib.lookup<NativeFunction<Int Function(Pointer<Utf8>)>>(

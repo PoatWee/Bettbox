@@ -78,8 +78,7 @@
         // 即主进程最后一个 mission 被回收（v9 实测划掉即断）。
         "exported": false,
         "backgroundModes": [
-          "taskKeeping",
-          "dataTransfer"
+          "taskKeeping"
         ]
       }
     ],

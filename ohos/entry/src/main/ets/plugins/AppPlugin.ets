@@ -7,7 +7,6 @@ import {
   MethodResult
 } from '@ohos/flutter_ohos';
 import { common, bundleManager, wantAgent } from '@kit.AbilityKit';
-import abilityManager from '@ohos.app.ability.abilityManager';
 import Want from '@ohos.app.ability.Want';
 import { scanBarcode, scanCore } from '@kit.ScanKit';
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
@@ -533,7 +532,10 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
         // 鸿蒙无安卓式电池白名单申请接口（借鉴 1.20.3 包同法）：
         // 跳应用详情设置页，引导用户在耗电/后台活动里加白名单保活。
         try {
-          await abilityManager.openAppDetailSettingsPage('com.appshub.bettboxxx');
+          await this.context?.startAbility({
+            action: 'action.open.app.settings',
+            uri: 'abilitysettings://com.appshub.bettboxxx'
+          });
           hilog.warn(DOMAIN, TAG, 'openAppDetailSettingsPage ok');
           result.success(true);
         } catch (err) {

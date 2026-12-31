@@ -34,6 +34,7 @@ export interface KeepAliveSnapshot {
   anchorUp: boolean; // v10 替身锚点已就位（对齐 FlClash excludeState 门控）
   holder: string; // v10 VPN 持有者：'surrogate' | 'entry' | ''
   sockPath: string;
+  startedAt: number; // v13 VPN 启动时刻，重开恢复运行时间计时
 }
 
 function emptySnapshot(): KeepAliveSnapshot {
@@ -49,7 +50,8 @@ function emptySnapshot(): KeepAliveSnapshot {
     runStateAt: 0,
     anchorUp: false,
     holder: '',
-    sockPath: ''
+    sockPath: '',
+    startedAt: 0
   };
 }
 
@@ -92,6 +94,7 @@ export class KeepAliveStore {
         snap.anchorUp = parsed.anchorUp ?? false;
         snap.holder = parsed.holder ?? '';
         snap.sockPath = parsed.sockPath ?? '';
+        snap.startedAt = parsed.startedAt ?? 0;
         const hb = KeepAliveStore.readHeartbeat();
         if (hb.surrogateHeartbeatAt > 0) snap.surrogateHeartbeatAt = hb.surrogateHeartbeatAt;
         snap.anchorUp = hb.anchorUp;
@@ -162,6 +165,7 @@ export class KeepAliveStore {
       }
       if (patch.holder !== undefined) snap.holder = patch.holder;
       if (patch.sockPath !== undefined) snap.sockPath = patch.sockPath;
+      if (patch.startedAt !== undefined) snap.startedAt = patch.startedAt;
       snap.updatedAt = Date.now();
       const text = JSON.stringify(snap);
       const bytes = new util.TextEncoder().encodeInto(text);

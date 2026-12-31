@@ -72,14 +72,11 @@
         "label": "$string:KeepAliveAbility_label",
         "startWindowIcon": "$media:icon_startwindow",
         "startWindowBackground": "$color:start_window_background",
+        // v10: 对齐 1.20.3 TempAbility / FlClash：替身是普通 UIAbility，
+        // 无静态 exclude 三件套、无 singleton。先正常建 mission 成为锚点，
+        // 运行时持有 VPN；静态排除会让替身不形成独立 mission，划掉主界面
+        // 即主进程最后一个 mission 被回收（v9 实测划掉即断）。
         "exported": false,
-        "launchType": "singleton",
-        // v8: 替身不进最近任务（excludeFromMissions 三方可能不生效，配合
-        // KeepAliveAbility 窗口隐藏+moveAbilityToBackground 双保险）；
-        // 自毁后不留启动画面快照卡。
-        "excludeFromMissions": true,
-        "excludeFromDock": true,
-        "removeMissionAfterTerminate": true,
         "backgroundModes": [
           "taskKeeping",
           "dataTransfer"

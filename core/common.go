@@ -56,16 +56,50 @@ var (
 	controllerSuppressed = false
 )
 
+// extensionControllerPort 扩展核心控制器错开端口（配置端口+10000）。
+func extensionControllerPort(addr string) int {
+	i := strings.LastIndex(addr, ":")
+	if i < 0 {
+		return 0
+	}
+	port := 0
+	for _, c := range addr[i+1:] {
+		if c < '0' || c > '9' {
+			return 0
+		}
+		port = port*10 + int(c-'0')
+	}
+	if port <= 0 || port+10000 > 65535 {
+		return 0
+	}
+	return port + 10000
+}
+
+// startPanelProxyLocked v18: 主进程控制器地址反向代理到扩展核心错开端口。
+func startPanelProxyLocked() {
+	if currentConfig == nil {
+		route.StopServer()
+		return
+	}
+	addr := currentConfig.Controller.ExternalController
+	target := extensionControllerPort(addr)
+	if addr == "" || target == 0 {
+		route.StopServer()
+		return
+	}
+	route.StartProxyServer(addr, target)
+	log.Infoln("[APP] v18 panel proxy %s -> 127.0.0.1:%d", addr, target)
+}
+
 // setExternalControllerEnabled 主进程让出/收回外部控制器端口。
-// enabled=false: 关本地监听，扩展核心自愈重试接管；
+// enabled=false: v18 起不再让出抢绑，改反向代理到扩展核心错开端口；
 // enabled=true: 按当前配置重绑（VPN 停止后恢复本地面板）。
 func setExternalControllerEnabledGo(enabled bool) {
 	runLock.Lock()
 	defer runLock.Unlock()
 	controllerSuppressed = !enabled
 	if !enabled {
-		route.StopServer()
-		log.Infoln("[APP] external controller yielded to extension kernel")
+		startPanelProxyLocked()
 		return
 	}
 	if currentConfig == nil {
@@ -341,6 +375,13 @@ func updateConfig(params *UpdateParams) {
 	if params.ExternalController != nil && profile.ProfileExternalController == "" {
 		// v15: profile 写了 external-controller 时热更新不得用应用设置覆盖/关闭
 		currentConfig.Controller.ExternalController = *params.ExternalController
+		if os.Getenv("BETTBOX_REMOTE_KERNEL") == "1" {
+			// v18: 扩展核心控制器保持错开端口，不抢主进程代理端口
+			if target := extensionControllerPort(currentConfig.Controller.ExternalController); target != 0 {
+				addr := currentConfig.Controller.ExternalController
+				currentConfig.Controller.ExternalController = addr[:strings.LastIndex(addr, ":")+1] + fmt.Sprint(target)
+			}
+		}
 	}
 
 	isDebug := general.LogLevel == log.DEBUG
@@ -641,7 +682,7 @@ func setupConfig(params *profile.SetupParams) (global string, err error) {
 	}
 	hub.ApplyConfig(currentConfig)
 	if controllerSuppressed {
-		route.StopServer()
+		startPanelProxyLocked()
 	}
 	clearRestoredURLTestPicks()
 	closeIdleOutbounds(oldProxies, oldProviders)

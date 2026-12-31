@@ -506,6 +506,10 @@ class ClashCore {
     return clashInterface.updateGeoData(params);
   }
 
+  Future<String> getGeoDataInfo() {
+    return clashInterface.getGeoDataInfo();
+  }
+
   Future<String> sideLoadExternalProvider({
     required String providerName,
     required String data,

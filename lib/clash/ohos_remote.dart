@@ -3,7 +3,10 @@ import 'dart:io';
 
 import 'package:bett_box/clash/interface.dart';
 import 'package:bett_box/common/common.dart';
+import 'package:bett_box/enum/enum.dart';
+import 'package:bett_box/models/models.dart';
 import 'package:bett_box/utils/frame_codec.dart';
+import 'dart:convert';
 
 /// 二期：UI 经抽象命名空间 socket 连接 VPN 扩展进程内的 Go 内核。
 /// 协议与本地 FFI 完全一致（Action JSON 入、header\npayload 帧出），
@@ -75,6 +78,34 @@ class ClashOhosRemote extends ClashHandlerInterface
     _socket?.destroy();
     _socket = null;
     await _connect();
+  }
+
+  @override
+  Future<bool> updateDns(String value) async {
+    await invoke<bool>(method: ActionMethod.updateDns, data: value);
+    return true;
+  }
+
+  @override
+  Future<AndroidVpnOptions?> getAndroidVpnOptions() async {
+    final data = await invoke<String>(
+      method: ActionMethod.getAndroidVpnOptions,
+    );
+    if (data.isEmpty) return null;
+    return AndroidVpnOptions.fromJson(
+      json.decode(data) as Map<String, Object?>,
+    );
+  }
+
+  @override
+  Future<String> getCurrentProfileName() =>
+      invoke<String>(method: ActionMethod.getCurrentProfileName);
+
+  @override
+  Future<DateTime?> getRunTime() async {
+    final data = await invoke<String>(method: ActionMethod.getRunTime);
+    final ms = int.tryParse(data);
+    return ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
   }
 
   @override

@@ -52,7 +52,7 @@ const restartAutoStartKey = 'restart_auto_start';
 const double dialogCommonWidth = 300;
 const repository = 'appshubcc/Bettbox';
 const ipInfoToken = String.fromEnvironment('IPINFO_TOKEN', defaultValue: '');
-const defaultExternalControllerPort = 9090;
+const defaultExternalControllerPort = 9091;
 const maxMobileWidth = 600;
 const maxLaptopWidth = 840;
 double getFloatingBottomBarReserveHeight(BuildContext context) {

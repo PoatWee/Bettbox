@@ -45,6 +45,14 @@ export default class KeepAliveAbility extends UIAbility {
     });
   }
 
+  onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void {
+    hilog.warn(DOMAIN, TAG, 'onNewWant: surrogate already alive, reapply long task');
+    KeepAliveAbility.running = true;
+    this.applyLongTask().catch((err: Error) => {
+      hilog.warn(DOMAIN, TAG, 'reapply on newWant failed: %{public}s', JSON.stringify(err));
+    });
+  }
+
   onDestroy(): void {
     hilog.warn(DOMAIN, TAG, 'onDestroy: keep-alive surrogate stopped');
     KeepAliveAbility.running = false;

@@ -1,4 +1,5 @@
-import { AbilityConstant, UIAbility, Want } from '@kit.AbilityKit';
+import { AbilityConstant, UIAbility, Want, common, bundleManager } from '@kit.AbilityKit';
+import { rpc } from '@kit.IPCKit';
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
 import { wantAgent } from '@kit.AbilityKit';
 import commonEventManager from '@ohos.commonEventManager';
@@ -51,6 +52,7 @@ export default class KeepAliveAbility extends UIAbility {
       this.probeAndRebuild();
     }, 5000);
     this.subscribeStopEvents();
+    this.bindVpnExtension();
     this.registerCancelListener();
     this.applyLongTask().catch((err: Error) => {
       hilog.warn(DOMAIN, TAG, 'apply long task failed: %{public}s', JSON.stringify(err));
@@ -147,6 +149,39 @@ export default class KeepAliveAbility extends UIAbility {
     }).catch((e: Error) => {
       hilog.warn(DOMAIN, TAG, 'probe failed: %{public}s', JSON.stringify(e));
     }).finally(() => { this.probing = false; });
+  }
+
+  /**
+   * v6 绑定锚点（对照 tljk/FlClash-ohos TempAbility 机制自写，GPL-3.0）：
+   * 替身 connectServiceExtensionAbility 绑定 VPN 扩展并持有连接，
+   * 主界面划掉后绑定仍在，系统不回收扩展；断开回调触发探活重建。
+   * v5 替身只持长时任务、从不绑定扩展，是划掉即停的另一根因。
+   * ArkClash 不弹卡靠内核在扩展进程+Entry 长时任务，我们内核已迁扩展，
+   * 再加绑定锚点双保险，卡片只作拉起替身的兜底。
+   */
+  private vpnBindId: number = -1;
+  private bindVpnExtension(): void {
+    try {
+      const want: Want = { bundleName: 'com.appshub.bettboxxx', abilityName: 'BettboxVpnAbility' };
+      this.vpnBindId = this.context.connectServiceExtensionAbility(want, {
+        onConnect: (elementName: bundleManager.ElementName, remote: rpc.RemoteObject) => {
+          hilog.warn(DOMAIN, TAG, 'vpn extension bound, anchor held');
+        },
+        onDisconnect: (elementName: bundleManager.ElementName) => {
+          hilog.warn(DOMAIN, TAG, 'vpn extension bind disconnected');
+          this.vpnBindId = -1;
+          if (!this.destroying && !this.userStopped) {
+            setTimeout(() => { this.probeAndRebuild(); this.bindVpnExtension(); }, 2000);
+          }
+        },
+        onFailed: (code: number) => {
+          hilog.warn(DOMAIN, TAG, 'vpn extension bind failed code=%{public}d', code);
+          this.vpnBindId = -1;
+        }
+      } as common.ConnectOptions);
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'bindVpnExtension error: %{public}s', JSON.stringify(e));
+    }
   }
 
   private async rebuildTunnel(vpnConfig: string, corePayload: string): Promise<void> {

@@ -210,10 +210,10 @@ export default class VpnPlugin implements FlutterPlugin, MethodCallHandler {
       if (this.context) {
         KeepAliveStore.init(this.context.filesDir);
         const snap = KeepAliveStore.read();
-        if (snap.runState === 'RUNNING') {
+        if (snap.runState === 'RUNNING' || snap.runState === 'STARTING') {
           this.isRunning = true;
           this.activeSessionId = snap.sessionId;
-          hilog.warn(DOMAIN, TAG, 'v11 adopted running VPN session=%{public}s holder=%{public}s',
+          hilog.warn(DOMAIN, TAG, 'v12 adopted running VPN session=%{public}s holder=%{public}s',
             snap.sessionId, snap.holder);
         }
       }
@@ -226,6 +226,12 @@ export default class VpnPlugin implements FlutterPlugin, MethodCallHandler {
   }
 
   private async startVpnInternal(configStr: string, sockPath: string, corePayload: string = ''): Promise<number> {
+    // v12 幂等：已有 VPN（替身持有）只认领返回，不覆盖快照、不重复启动
+    // 扩展。重复启动会投递到已存在实例失败，清理路径还会 stop 原 VPN。
+    if (await this.adoptRunningVpn()) {
+      hilog.warn(DOMAIN, TAG, 'v12 startVpn skipped, already running session=%{public}s', this.activeSessionId);
+      return 3;
+    }
     this.clearVpnLostConfirmTimer();
     const sessionId = `${Date.now()}_${++this.sessionSeq}`;
     this.isStartingVpn = true;

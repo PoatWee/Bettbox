@@ -6,7 +6,7 @@ import {
   MethodChannel,
   MethodResult
 } from '@ohos/flutter_ohos';
-import { common, bundleManager, wantAgent } from '@kit.AbilityKit';
+import { common, bundleManager, wantAgent, abilityManager } from '@kit.AbilityKit';
 import Want from '@ohos.app.ability.Want';
 import { scanBarcode, scanCore } from '@kit.ScanKit';
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
@@ -527,15 +527,30 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
         }
         break;
 
+      case 'openAppSettings':
+      case 'requestIgnoreBatteryOptimizations': {
+        // 鸿蒙无安卓式电池白名单申请接口（借鉴 1.20.3 包同法）：
+        // 跳应用详情设置页，引导用户在耗电/后台活动里加白名单保活。
+        try {
+          await abilityManager.openAppDetailSettingsPage('com.appshub.bettboxxx');
+          hilog.warn(DOMAIN, TAG, 'openAppDetailSettingsPage ok');
+          result.success(true);
+        } catch (err) {
+          hilog.warn(DOMAIN, TAG, 'openAppDetailSettingsPage FAILED: %{public}s', JSON.stringify(err));
+          result.success(false);
+        }
+        break;
+      }
+      case 'isIgnoringBatteryOptimizations':
+        // 鸿蒙查不到白名单状态，返回 false 使设置项常显引导
+        result.success(false);
+        break;
       case 'hasPackageListPermission':
       case 'requestPackageListPermission':
       case 'hasCameraPermission':
       case 'requestCameraPermission':
-      case 'openAppSettings':
       case 'tip':
       case 'setLauncherIcon':
-      case 'requestIgnoreBatteryOptimizations':
-      case 'isIgnoringBatteryOptimizations':
         result.success(true);
         break;
 

@@ -27,6 +27,7 @@
         "startWindowIcon": "$media:icon_startwindow",
         "startWindowBackground": "$color:start_window_background",
         "exported": true,
+        "launchType": "singleton",
         "backgroundModes": [
           "dataTransfer",
           "audioPlayback",

@@ -133,7 +133,8 @@ extension GlobalStateTasks on GlobalState {
       }
       await updateStartTime();
       startTime ??= DateTime.now();
-      appController.ref.read(runTimeProvider.notifier).value = 0;
+      appController.ref.read(runTimeProvider.notifier).value =
+          DateTime.now().difference(startTime!).inMilliseconds;
       await startUpdateTasks([
         appController.updateRunTime,
         appController.updateTraffic,
@@ -272,6 +273,13 @@ extension GlobalStateTasks on GlobalState {
     }
     final prefs = await preferences.sharedPreferencesCompleter.future;
     await prefs?.setBool('is_vpn_running', true);
+    // v13: 持久化启动时刻；接管已有 VPN 时不覆盖原时刻。
+    if (startTime != null && prefs?.getInt('vpn_started_at') == null) {
+      await prefs?.setInt(
+        'vpn_started_at',
+        startTime!.millisecondsSinceEpoch,
+      );
+    }
 
     if (system.isAndroid) {
       await service?.setHighPriorityNotification(
@@ -284,6 +292,21 @@ extension GlobalStateTasks on GlobalState {
   Future<void> updateStartTime() async {
     if (system.isOhos) {
       startTime = await clashCore.getRunTime();
+      // v13: 远程读不到时用持久化启动时刻（原生快照优先，prefs 兜底），
+      // 不再兜底当前时间，划掉重开运行时间连续计时。
+      if (startTime == null) {
+        final nativeMs = await service?.getVpnStartedAt();
+        if (nativeMs != null) {
+          startTime = DateTime.fromMillisecondsSinceEpoch(nativeMs);
+        }
+      }
+      if (startTime == null) {
+        final prefs = await preferences.sharedPreferencesCompleter.future;
+        final ms = prefs?.getInt('vpn_started_at');
+        if (ms != null && ms > 0) {
+          startTime = DateTime.fromMillisecondsSinceEpoch(ms);
+        }
+      }
     } else {
       startTime = await clashLib?.getRunTime();
     }
@@ -318,6 +341,7 @@ extension GlobalStateTasks on GlobalState {
     }
     final prefs = await preferences.sharedPreferencesCompleter.future;
     await prefs?.setBool('is_vpn_running', false);
+    await prefs?.remove('vpn_started_at');
     if (system.isDesktop) {
       await prefs?.setBool('is_tun_running', false);
     }

@@ -228,6 +228,17 @@ class Service {
     return await methodChannel.invokeMethod<bool>('status') ?? false;
   }
 
+  /// v13: 原生快照持久化的 VPN 启动时刻（毫秒），重开接管恢复计时。
+  Future<int?> getVpnStartedAt() async {
+    if (!system.isOhos) return null;
+    try {
+      final v = await methodChannel.invokeMethod<int>('getVpnStartedAt');
+      return (v == null || v <= 0) ? null : v;
+    } catch (_) {
+      return null;
+    }
+  }
+
   String? _speedNotificationProfile;
 
   bool needsSpeedNotificationSync(String profileName) =>

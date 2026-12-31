@@ -156,6 +156,10 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
   // 强制暂停），随 audioPlayback 模式长时任务启停；PCM 为 rawfile WAV 解出的数据段
   /** 长时任务是否「应该」在运行（Dart 按 VPN 状态设置）；系统取消后据此自动重申请 */
   private static keepAliveDesired: boolean = false;
+  // v13 ArkClash 式不弹窗保活：Entry 自身 taskKeeping 长时任务生效时
+  // 不弹卡片预览、不拉替身，靠 Entry 连续任务 + VPN 扩展进程内核存活；
+  // 无 taskKeeping 才走卡片替身兜底。
+  private static arkKeepActive: boolean = false;
   /** 用户是否开启「从最近任务中隐藏」（Dart hidden 设置经 updateExcludeFromRecents 同步） */
   private static excludeFromRecents: boolean = false;
   /**
@@ -678,6 +682,9 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
         await this.stopKeepAlivePlayback();
       }
       AppPlugin.keepAliveDesired = true;
+      AppPlugin.arkKeepActive = effectiveModes.includes(MODE_TASK_KEEPING);
+      hilog.warn(DOMAIN, TAG, 'v13 ark keep active=%{public}s modes=%{public}s',
+        AppPlugin.arkKeepActive ? 'true' : 'false', JSON.stringify(effectiveModes));
       this.keepAliveModes = effectiveModes;
       AppPlugin.keepAliveModesSnapshot = effectiveModes;
       this.keepAliveReapplyBudget = KEEPALIVE_REAPPLY_BUDGET;
@@ -1244,6 +1251,13 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
       || AppPlugin.cardPreviewShown) {
       return;
     }
+    // v13: Ark 式不弹窗——taskKeeping 已生效则不弹卡、不拉替身
+    if (AppPlugin.arkKeepActive) {
+      hilog.warn(DOMAIN, TAG, 'v13 ark path, skip card preview popup');
+      AppPlugin.cardPreviewPending = false;
+      AppPlugin.cardPreviewShown = true;
+      return;
+    }
     // v10 锚点门控（对齐 FlClash excludeState）：替身已就位不重复弹卡
     if (this.context) {
       KeepAliveStore.init(this.context.filesDir);
@@ -1306,6 +1320,7 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
       this.dataTransferNotificationId = -1;
       this.keepAliveReapplyBudget = KEEPALIVE_REAPPLY_BUDGET;
       AppPlugin.keepAliveDesired = false;
+      AppPlugin.arkKeepActive = false;
       // 本轮会话结束：复位预览标记，下次开 VPN 可再弹一次
       AppPlugin.cardPreviewShown = false;
       AppPlugin.cardPreviewPending = false;

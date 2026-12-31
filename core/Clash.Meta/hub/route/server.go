@@ -49,6 +49,8 @@ var (
 	unixListener   net.Listener
 	pipeListener   net.Listener
 	currentCfgKey  string
+	lastCfg        *Config
+	retryGen       int
 
 	embedMode = false
 )
@@ -106,10 +108,12 @@ func ReCreateServer(cfg *Config) {
 		serverMu.Lock()
 		defer serverMu.Unlock()
 		key := fmt.Sprintf("%#v", *cfg)
-		if key == currentCfgKey && (cfg.Addr == "" || httpServer != nil) {
+		if key == currentCfgKey && (cfg.Addr == "" || httpListener != nil) {
 			return
 		}
 		currentCfgKey = key
+		lastCfg = cfg
+		retryGen++
 		start(cfg)
 		startTLS(cfg)
 		startUnix(cfg)
@@ -215,7 +219,27 @@ func start(cfg *Config) {
 		l, err := listenWithRetry(lc, "tcp", cfg.Addr)
 		if err != nil {
 			currentCfgKey = ""
-			log.Warnln("External controller listen skipped (port held by another core/app): %s", err)
+			log.Errorln("External controller listen error: %s", err)
+			// v15: 双进程抢绑时扩展先失败，主界面划掉后端口释放，
+			// 必须自愈重绑，否则面板后端永久连不上。
+			gen := retryGen
+			go func() {
+				for i := 0; i < 30; i++ {
+					time.Sleep(2 * time.Second)
+					serverMu.Lock()
+					if gen != retryGen || httpListener != nil || lastCfg == nil || lastCfg.Addr == "" {
+						serverMu.Unlock()
+						return
+					}
+					start(lastCfg)
+					ok := httpListener != nil
+					serverMu.Unlock()
+					if ok {
+						log.Infoln("External controller rebound after retry")
+						return
+					}
+				}
+			}()
 			return
 		}
 		log.Infoln("RESTful API listening at: %s", l.Addr().String())
@@ -225,7 +249,16 @@ func start(cfg *Config) {
 		}
 		httpServer = server
 		httpListener = l
-		go func() { _ = server.Serve(l) }()
+		go func() {
+			_ = server.Serve(l)
+			serverMu.Lock()
+			if httpListener == l {
+				httpListener = nil
+				httpServer = nil
+				currentCfgKey = ""
+			}
+			serverMu.Unlock()
+		}()
 	}
 }
 

@@ -72,6 +72,13 @@
         "startWindowIcon": "$media:icon_startwindow",
         "startWindowBackground": "$color:start_window_background",
         "exported": false,
+        "launchType": "singleton",
+        // v8: 替身不进最近任务（excludeFromMissions 三方可能不生效，配合
+        // KeepAliveAbility 窗口隐藏+moveAbilityToBackground 双保险）；
+        // 自毁后不留启动画面快照卡。
+        "excludeFromMissions": true,
+        "excludeFromDock": true,
+        "removeMissionAfterTerminate": true,
         "backgroundModes": [
           "taskKeeping",
           "dataTransfer"

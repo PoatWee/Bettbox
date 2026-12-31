@@ -261,6 +261,15 @@ extension GlobalStateTasks on GlobalState {
       if (keepAliveWanted) {
         await _ensureBackgroundTaskStarted();
       }
+      // v13 计时规则：只有真触发停止才归零；VPN 没断（划掉后台）接管
+      // 不重新计时，真停止后再开启才重新计时。
+      final alreadyRunning =
+          system.isOhos && (await service?.getStatus() ?? false);
+      if (alreadyRunning) {
+        await updateStartTime();
+      } else {
+        startTime = DateTime.now();
+      }
       final started = await service?.startVpn();
       if (started == false) {
         commonPrint.log('startVpn failed, abort start sequence');
@@ -273,8 +282,8 @@ extension GlobalStateTasks on GlobalState {
     }
     final prefs = await preferences.sharedPreferencesCompleter.future;
     await prefs?.setBool('is_vpn_running', true);
-    // v13: 持久化启动时刻；接管已有 VPN 时不覆盖原时刻。
-    if (startTime != null && prefs?.getInt('vpn_started_at') == null) {
+    // v13: 持久化启动时刻（真开启写新时刻，接管时 startTime 已是原时刻）。
+    if (startTime != null) {
       await prefs?.setInt(
         'vpn_started_at',
         startTime!.millisecondsSinceEpoch,

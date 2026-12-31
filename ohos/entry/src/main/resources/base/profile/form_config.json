@@ -12,8 +12,8 @@
       "supportDimensions": [
         "1*2"
       ],
-      "updateDuration": 1,
-      "updateEnabled": false,
+      "updateDuration": 30,
+      "updateEnabled": true,
       "window": {
         "autoDesignWidth": true,
         "designWidth": 720

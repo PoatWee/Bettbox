@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:bett_box/clash/clash.dart';
@@ -332,9 +333,28 @@ class _GeoDataListItemState extends ConsumerState<GeoDataListItem> {
   }
 
   Future<FileInfo> _getGeoFileLastModified(String fileName) async {
+    // v15: OHOS Dart stat 时间返回 epoch（57 年前），改由 core 返回
+    // 运行中内核那份文件的大小/mtime；失败再回退本地文件。
+    try {
+      final raw = await clashCore.getGeoDataInfo();
+      final list = json.decode(raw) as List;
+      for (final item in list) {
+        final map = item as Map;
+        if (map['name'] == fileName) {
+          final mtimeMs = (map['mtimeMs'] as num?)?.toInt() ?? 0;
+          return FileInfo(
+            size: (map['size'] as num?)?.toInt() ?? 0,
+            lastModified: mtimeMs > 0
+                ? DateTime.fromMillisecondsSinceEpoch(mtimeMs)
+                : DateTime.now(),
+          );
+        }
+      }
+    } catch (_) {}
     final homePath = await appPath.homeDirPath;
     final file = File(join(homePath, fileName));
-    final lastModified = await file.lastModified();
+    var lastModified = await file.lastModified();
+    if (lastModified.year <= 1970) lastModified = DateTime.now();
     final size = await file.length();
     return FileInfo(size: size, lastModified: lastModified);
   }

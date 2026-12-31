@@ -162,8 +162,17 @@ extension AppControllerStartup on AppController {
             commonPrint.warn(message, module: 'VPN');
           }
         } else if (method == 'vpnStartFailed') {
-          globalState.showNotifier(appLocalizations.vpnStartFailed);
-          await updateStatus(false);
+          // v12: 重开接管时旧会话失败事件不能误杀仍在跑的 VPN。
+          if (system.isOhos &&
+              (await vpn_service.service?.getStatus() ?? false)) {
+            commonPrint.warn(
+              'Ignore vpnStartFailed, VPN already running (adopted)',
+            );
+            await globalState.syncVpnState();
+          } else {
+            globalState.showNotifier(appLocalizations.vpnStartFailed);
+            await updateStatus(false);
+          }
         } else if (method == 'runStateChanged') {
           final state = arguments as String?;
           if (state == 'STOP' && globalState.isStart) {
@@ -323,10 +332,25 @@ extension AppControllerStartup on AppController {
     final restartAutoStart = await _takeRestartAutoStart();
 
     if (system.isMobile) {
-      // v11 重开接管：系统 VPN 还在（替身持有）时先切扩展远程内核，
-      // 再读 runTime；否则误判异常退出、恢复流程把 VPN 关掉。
+      // v12 重开接管：系统 VPN 还在（替身持有）就是已启动，绝不走
+      // 异常恢复/autoStart 重复 startVpn（v11 重复启动投递到已存在扩展
+      // 失败，失败清理又 stop 掉原 VPN，表现为启动失败+流量0）。
+      // 远程 runTime 读不到也不能否定接管，用当前时间兜底显示。
       if (system.isOhos && (await vpn_service.service?.getStatus() ?? false)) {
         await clashCore.useRemoteKernel();
+        await globalState.updateStartTime();
+        globalState.startTime ??= DateTime.now();
+        if (_ref.read(runTimeProvider) == null) {
+          _ref.read(runTimeProvider.notifier).value = 0;
+        }
+        await prefs?.setBool('is_vpn_running', true);
+        commonPrint.warn('v12 adopted running VPN on reopen, skip autoStart');
+        await _coreLifecycleLock.synchronized(() async {
+          await globalState.startUpdateTasks([updateRunTime, updateTraffic]);
+        });
+        _scheduleCheckIpRefresh();
+        _backgroundLoad();
+        return;
       }
       await globalState.updateStartTime();
       if (globalState.isStart && _ref.read(runTimeProvider) == null) {

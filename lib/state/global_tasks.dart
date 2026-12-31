@@ -126,13 +126,13 @@ extension GlobalStateTasks on GlobalState {
         return;
       }
       if (isStart) return;
-      // v11 重开接管：扩展内核还在跑，切远程控制面再读 runTime，
-      // 否则本地核心 runTime=null 误判未启动，随后异常恢复关 VPN。
+      // v12 重开接管：系统 VPN 在跑即接管，不重复启动；远程 runTime
+      // 读不到时用当前时间兜底，不能因此判定未启动。
       if (system.isOhos) {
         await clashCore.useRemoteKernel();
       }
       await updateStartTime();
-      if (!isStart) return;
+      startTime ??= DateTime.now();
       appController.ref.read(runTimeProvider.notifier).value = 0;
       await startUpdateTasks([
         appController.updateRunTime,

@@ -126,6 +126,11 @@ extension GlobalStateTasks on GlobalState {
         return;
       }
       if (isStart) return;
+      // v11 重开接管：扩展内核还在跑，切远程控制面再读 runTime，
+      // 否则本地核心 runTime=null 误判未启动，随后异常恢复关 VPN。
+      if (system.isOhos) {
+        await clashCore.useRemoteKernel();
+      }
       await updateStartTime();
       if (!isStart) return;
       appController.ref.read(runTimeProvider.notifier).value = 0;

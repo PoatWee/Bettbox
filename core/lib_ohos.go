@@ -383,6 +383,11 @@ var (
 	tunBridgeLock      sync.Mutex
 )
 
+//export setExternalControllerEnabled
+func setExternalControllerEnabled(on C.int) {
+	setExternalControllerEnabledGo(on != 0)
+}
+
 //export listenTunBridge
 func listenTunBridge(sockPathChar *C.char) C.int {
 	sockPath := C.GoString(sockPathChar)
@@ -432,8 +437,11 @@ func listenTunBridge(sockPathChar *C.char) C.int {
 			if err != nil {
 				// fd 可能已经从另一条通道（抽象 socket）送达并建好 TUN：
 				// 此时本监听的超时属于预期，用低级别日志，避免应用把核心 Error 当提示弹出
-				if tunStartedSince(startedAt) {
-					log.Infoln("[TUN Bridge] listener %s expired after tun already started", path)
+				if tunStartedSince(startedAt) || strings.Contains(err.Error(), "i/o timeout") ||
+					strings.Contains(err.Error(), "use of closed network connection") {
+					// v16: TUN 已由扩展核心接管时主进程桥接监听必然超时，
+					// 属预期，不再 Error 弹窗
+					log.Infoln("[TUN Bridge] listener %s expired (tun in extension kernel)", path)
 				} else {
 					log.Errorln("[TUN Bridge] Accept error: %v", err)
 				}

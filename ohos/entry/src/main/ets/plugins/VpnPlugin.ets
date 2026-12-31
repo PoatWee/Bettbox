@@ -18,6 +18,7 @@ import {
   EVENT_VPN_START_FAILED,
   EVENT_VPN_STOPPED
 } from '../vpnability/BettboxVpnAbility';
+import { KeepAliveStore } from '../keepalive/KeepAliveStore';
 
 const DOMAIN = 0x0001;
 const TAG = 'VpnPlugin';
@@ -132,7 +133,8 @@ export default class VpnPlugin implements FlutterPlugin, MethodCallHandler {
         try {
           const dataStr = call.argument('data') as string;
           const sockPath = (call.argument('sockPath') as string) ?? '';
-          const tunFd = await this.startVpnInternal(dataStr, sockPath);
+          const corePayload = (call.argument('corePayload') as string) ?? '';
+          const tunFd = await this.startVpnInternal(dataStr, sockPath, corePayload);
           result.success(tunFd);
         } catch (e) {
           hilog.error(DOMAIN, TAG, 'startVpn error: %{public}s', JSON.stringify(e));
@@ -205,7 +207,7 @@ export default class VpnPlugin implements FlutterPlugin, MethodCallHandler {
     }
   }
 
-  private async startVpnInternal(configStr: string, sockPath: string): Promise<number> {
+  private async startVpnInternal(configStr: string, sockPath: string, corePayload: string = ''): Promise<number> {
     this.clearVpnLostConfirmTimer();
     const sessionId = `${Date.now()}_${++this.sessionSeq}`;
     this.isStartingVpn = true;
@@ -260,7 +262,8 @@ export default class VpnPlugin implements FlutterPlugin, MethodCallHandler {
         parameters: {
           'vpnConfig': configStr,
           'sockPath': sockPath,
-          'sessionId': sessionId
+          'sessionId': sessionId,
+          'corePayload': corePayload
         }
       };
 
@@ -289,6 +292,7 @@ export default class VpnPlugin implements FlutterPlugin, MethodCallHandler {
       }
 
       this.isRunning = true;
+      if (this.context) { KeepAliveStore.init(this.context.filesDir); KeepAliveStore.write({ runState: 'RUNNING', vpnConfig: configStr, corePayload: corePayload, sessionId: sessionId }); }
       this.notifyRunState('START');
       hilog.info(DOMAIN, TAG, 'startVpnInternal succeeded with tunFd: %{public}d (session=%{public}s)',
         tunFd, sessionId);
@@ -314,6 +318,7 @@ export default class VpnPlugin implements FlutterPlugin, MethodCallHandler {
       this.isStoppingVpn = false;
     }
     this.isRunning = false;
+    if (this.context) { KeepAliveStore.init(this.context.filesDir); KeepAliveStore.write({ runState: 'STOPPED', sessionId: '' }); }
     this.notifyRunState('STOP');
   }
 

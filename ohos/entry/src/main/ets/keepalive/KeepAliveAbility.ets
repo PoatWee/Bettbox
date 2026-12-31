@@ -1,4 +1,5 @@
 import { AbilityConstant, UIAbility, Want } from '@kit.AbilityKit';
+import { rpc } from '@kit.IPCKit';
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
 import { wantAgent } from '@kit.AbilityKit';
 import commonEventManager from '@ohos.commonEventManager';
@@ -10,6 +11,11 @@ import vpnExtension from '@ohos.net.vpnExtension';
 import connection from '@ohos.net.connection';
 
 const DOMAIN = 0x0001;
+
+class KeepAliveReply implements rpc.Parcelable {
+  marshalling(parcel: rpc.MessageSequence): boolean { parcel.writeInt(0); return true; }
+  unmarshalling(parcel: rpc.MessageSequence): boolean { parcel.readInt(); return true; }
+}
 const TAG = 'KeepAliveAbility';
 
 /** AppPlugin 在 stopBackgroundTask 时发布，通知替身自毁 */
@@ -47,6 +53,15 @@ export default class KeepAliveAbility extends UIAbility {
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     hilog.warn(DOMAIN, TAG, 'onCreate: keep-alive surrogate started');
+    // v10: 注册卡片 call 方法（对齐 ArkClash WidgetActionAbility）
+    try {
+      this.callee.on('keepAlive', (data: rpc.MessageSequence): KeepAliveReply => {
+        hilog.warn(DOMAIN, TAG, 'v10 callee keepAlive called');
+        return new KeepAliveReply();
+      });
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'v10 callee.on failed: %{public}s', JSON.stringify(e));
+    }
     KeepAliveAbility.running = true;
     KeepAliveStore.init(this.context.filesDir);
     KeepAliveStore.write({ surrogateHeartbeatAt: Date.now(), anchorUp: true });
@@ -92,12 +107,7 @@ export default class KeepAliveAbility extends UIAbility {
     }
   }
 
-  // v9: 不实现 onWindowStageCreate/onForeground 的 minimize/moveToBackground。
-  // v8 那样做反而给替身建窗口与任务快照（偶发第二张启动画面卡）。
-  // 借鉴 1.20.3 TempAbility：无窗口、由卡片 call 拉起、excludeFromMissions，后台只剩主界面一张卡。
-  onWindowStageCreate(): void {
-    hilog.warn(DOMAIN, TAG, 'v9 onWindowStageCreate: no window, stay invisible');
-  }
+  // v10: 不实现 onWindowStageCreate（对齐 TempAbility，无窗口后台锚点）
 
 
   /**
@@ -128,6 +138,7 @@ export default class KeepAliveAbility extends UIAbility {
         onFailed: (code) => {
           hilog.warn(DOMAIN, TAG, 'v9 vpn bind failed code=%{public}d', code);
           this.vpnBindId = -1;
+          this.vpnBoundSession = '';
         }
       });
       this.vpnBindId = id;
@@ -200,6 +211,7 @@ export default class KeepAliveAbility extends UIAbility {
         onFailed: (code) => {
           hilog.warn(DOMAIN, TAG, 'v10 vpn bind failed code=%{public}d', code);
           this.vpnBindId = -1;
+          this.vpnBoundSession = '';
         }
       });
       this.vpnBindId = id;
@@ -352,7 +364,7 @@ export default class KeepAliveAbility extends UIAbility {
     };
     const agent = await wantAgent.getWantAgent(wantInfo);
     const notification = await backgroundTaskManager.startBackgroundRunning(
-      this.context, ['taskKeeping', 'dataTransfer'], agent);
+      this.context, ['taskKeeping'], agent); // v10 单模式：复合 dataTransfer 无进度会被取消连带替身
     this.reapplyBudget = 3;
     hilog.warn(DOMAIN, TAG, 'taskKeeping long task applied, notificationId=%{public}d',
       notification?.notificationId ?? -1);

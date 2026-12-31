@@ -6,7 +6,6 @@ import { BusinessError } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { EVENT_VPN_STOPPED } from '../vpnability/BettboxVpnAbility';
 import { KeepAliveStore } from './KeepAliveStore';
-import { window } from '@kit.ArkUI';
 import vpnExtension from '@ohos.net.vpnExtension';
 import connection from '@ohos.net.connection';
 
@@ -37,6 +36,8 @@ export default class KeepAliveAbility extends UIAbility {
   private heartbeatId: number = -1;
   private userStopped: boolean = false;
   private rebuildBudget: number = 3;
+  private vpnBindId: number = -1;
+  private vpnBoundSession: string = '';
 
   static isRunning(): boolean {
     return KeepAliveAbility.running;
@@ -49,6 +50,7 @@ export default class KeepAliveAbility extends UIAbility {
     KeepAliveStore.write({ surrogateHeartbeatAt: Date.now() });
     this.heartbeatId = setInterval(() => {
       KeepAliveStore.write({ surrogateHeartbeatAt: Date.now() });
+      this.tryBindVpnExtension();
       this.probeAndRebuild();
     }, 5000);
     this.subscribeStopEvents();
@@ -65,6 +67,7 @@ export default class KeepAliveAbility extends UIAbility {
   }
 
   onDestroy(): void {
+    this.unbindVpnExtension();
     hilog.warn(DOMAIN, TAG, 'onDestroy: keep-alive surrogate stopped');
     KeepAliveAbility.running = false;
     if (this.heartbeatId >= 0) { clearInterval(this.heartbeatId); this.heartbeatId = -1; }
@@ -75,36 +78,57 @@ export default class KeepAliveAbility extends UIAbility {
     }
   }
 
-  /**
-   * v8 无界面且不露脸：真机 v7 后台出现两个任务卡，一个主界面、
-   * 一个替身启动画面，用户划掉替身卡即杀主进程连带 VPN。
-   * 窗口一创建就隐藏并把自己移到后台，配合 module.json5 的
-   * excludeFromMissions/removeMissionAfterTerminate，替身不占任务卡。
-   */
-  onWindowStageCreate(windowStage: window.WindowStage): void {
-    hilog.warn(DOMAIN, TAG, 'v8 onWindowStageCreate: minimize window, move to background');
-    try {
-      windowStage.getMainWindow().then((win) => {
-        win.minimize().catch((err: Error) => {
-          hilog.warn(DOMAIN, TAG, 'v8 window minimize failed: %{public}s', JSON.stringify(err));
-        });
-      }).catch((err: Error) => {
-        hilog.warn(DOMAIN, TAG, 'v8 getMainWindow failed: %{public}s', JSON.stringify(err));
-      });
-    } catch (err) {
-      hilog.warn(DOMAIN, TAG, 'v8 hide window threw: %{public}s', JSON.stringify(err));
-    }
-    this.context.moveAbilityToBackground().catch((err: BusinessError) => {
-      hilog.warn(DOMAIN, TAG, 'v8 moveAbilityToBackground failed: %{public}s', JSON.stringify(err));
-    });
+  // v9: 不实现 onWindowStageCreate/onForeground 的 minimize/moveToBackground。
+  // v8 那样做反而给替身建窗口与任务快照（偶发第二张启动画面卡）。
+  // 借鉴 1.20.3 TempAbility：无窗口、由卡片 call 拉起、excludeFromMissions，后台只剩主界面一张卡。
+  onWindowStageCreate(): void {
+    hilog.warn(DOMAIN, TAG, 'v9 onWindowStageCreate: no window, stay invisible');
   }
 
-  onForeground(): void {
-    // 被系统/卡片再次拉到前台时立刻退回后台，永不露启动画面
-    hilog.warn(DOMAIN, TAG, 'v8 onForeground: move back to background');
-    this.context.moveAbilityToBackground().catch((err: BusinessError) => {
-      hilog.warn(DOMAIN, TAG, 'v8 foreground move failed: %{public}s', JSON.stringify(err));
-    });
+
+  /**
+   * v9 绑定 VPN 扩展（ArkClash 机制）：TUN 建立后 connectServiceExtensionAbility
+   * 绑定扩展，系统按绑定方优先级+100 计算扩展进程优先级（无绑定固定 500 先被回收）。
+   * v6 失败是绑定太早+扩展无 onConnect 把空 want 实例提前创建；现扩展已实现
+   * onConnect，且只在快照 RUNNING（TUN 已建）后绑定，不再毒化 onCreate。
+   */
+  private tryBindVpnExtension(): void {
+    if (this.destroying || this.userStopped || this.vpnBindId >= 0) return;
+    const snap = KeepAliveStore.read();
+    if (snap.runState !== 'RUNNING' || snap.sessionId.length === 0) return;
+    if (this.vpnBoundSession === snap.sessionId) return;
+    try {
+      const id = this.context.connectServiceExtensionAbility({
+        bundleName: 'com.appshub.bettboxxx',
+        abilityName: 'BettboxVpnAbility',
+        parameters: { 'hostBinding': true, 'sessionId': snap.sessionId }
+      }, {
+        onConnect: (element, remote) => {
+          hilog.warn(DOMAIN, TAG, 'v9 vpn extension bound session=%{public}s', snap.sessionId);
+        },
+        onDisconnect: (element) => {
+          hilog.warn(DOMAIN, TAG, 'v9 vpn extension bind disconnected');
+          this.vpnBindId = -1;
+          this.vpnBoundSession = '';
+        },
+        onFailed: (code) => {
+          hilog.warn(DOMAIN, TAG, 'v9 vpn bind failed code=%{public}d', code);
+          this.vpnBindId = -1;
+        }
+      });
+      this.vpnBindId = id;
+      this.vpnBoundSession = snap.sessionId;
+      hilog.warn(DOMAIN, TAG, 'v9 bind requested id=%{public}d session=%{public}s', id, snap.sessionId);
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'v9 bind threw: %{public}s', JSON.stringify(e));
+    }
+  }
+
+  private unbindVpnExtension(): void {
+    if (this.vpnBindId < 0) return;
+    try { this.context.disconnectServiceExtensionAbility(this.vpnBindId); } catch (e) {}
+    this.vpnBindId = -1;
+    this.vpnBoundSession = '';
   }
 
   private subscribeStopEvents(): void {

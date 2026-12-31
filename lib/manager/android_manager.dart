@@ -31,7 +31,7 @@ class _AndroidContainerState extends ConsumerState<AndroidManager>
       prev,
       next,
     ) {
-      if (system.isAndroid) {
+      if (system.isMobile) {
         app.updateExcludeFromRecents(next);
       }
     }, fireImmediately: true);

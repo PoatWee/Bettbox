@@ -271,6 +271,7 @@ enum ActionMethod {
   getExternalProviders,
   getExternalProvider,
   updateGeoData,
+  getGeoDataInfo,
   updateExternalProvider,
   sideLoadExternalProvider,
   startLog,

@@ -145,7 +145,7 @@ func handleStopTun() {
 	stopTunLocked()
 }
 
-func handleStartTun(fd int, callback unsafe.Pointer) {
+func handleStartTun(fd int, callback unsafe.Pointer) bool {
 	tunLock.Lock()
 	defer tunLock.Unlock()
 	stopTunLocked()
@@ -155,11 +155,11 @@ func handleStartTun(fd int, callback unsafe.Pointer) {
 	// fd 0/1/2 是标准输入输出，不可能是 vNIC；越小越可能是能力侧失败码
 	if fd <= 2 {
 		log.Warnln("[APP] handleStartTun called with invalid fd: %d", fd)
-		return
+		return false
 	}
 	if currentConfig == nil {
 		log.Warnln("[APP] handleStartTun called before setupConfig")
-		return
+		return false
 	}
 
 	now := time.Now()
@@ -176,11 +176,12 @@ func handleStartTun(fd int, callback unsafe.Pointer) {
 		log.Infoln("TUN address: %v", tunListener.Address())
 		handler.listener = tunListener
 		overlay.ActivateAuto()
-	} else {
-		log.Errorln("[APP] start TUN failed: %v", err)
-		removeTunHook()
-		tunHandler.Store(nil)
+		return true
 	}
+	log.Errorln("[APP] start TUN failed: %v", err)
+	removeTunHook()
+	tunHandler.Store(nil)
+	return false
 }
 
 func handleGetRunTime() string {
@@ -305,8 +306,9 @@ func quickStart(initParamsChar *C.char, paramsChar *C.char, stateParamsChar *C.c
 
 //export startTUN
 func startTUN(fd C.int, callback unsafe.Pointer) bool {
-	handleStartTun(int(fd), callback)
-	return true
+	// v11: 诚实返回。旧版恒 true，setup 失败/currentConfig=nil 时扩展误判
+	// coreInExtension 跳过 fd 交接，TUN 无人读 -> 全网黑洞。
+	return handleStartTun(int(fd), callback)
 }
 
 //export getRunTime

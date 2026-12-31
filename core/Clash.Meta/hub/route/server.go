@@ -7,6 +7,9 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"net"
+	stdhttp "net/http"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime/debug"
@@ -51,6 +54,10 @@ var (
 	currentCfgKey  string
 	lastCfg        *Config
 	retryGen       int
+	// v18: 主进程面板反向代理（9090 -> 扩展核心 19090）
+	proxyListener net.Listener
+	proxyServer   *stdhttp.Server
+	proxyKey      string
 
 	embedMode = false
 )
@@ -103,6 +110,80 @@ func (c Cors) Apply(r chi.Router) {
 	}).Handler)
 }
 
+// stopProxyLocked 关闭面板反向代理，调用方须持有 serverMu。
+func stopProxyLocked() {
+	if proxyListener != nil {
+		_ = proxyListener.Close()
+		proxyListener = nil
+	}
+	if proxyServer != nil {
+		_ = proxyServer.Close()
+		proxyServer = nil
+	}
+	proxyKey = ""
+}
+
+// StartProxyServer v18: 主进程在配置的控制器地址上反向代理到扩展核心
+// 错开的控制器端口（+10000）。v16/v17 让出端口靠扩展抢绑接管真机仍不通，
+// 且无日志无法区分抢绑失败/扩展沙箱禁监听；错开端口+代理后两边监听互不
+// 争抢，面板（含 /ui 与 WebSocket）经主进程转发到真数据面。
+func StartProxyServer(addr string, targetPort int) {
+	serverMu.Lock()
+	defer serverMu.Unlock()
+	if addr == "" || targetPort <= 0 {
+		return
+	}
+	key := fmt.Sprintf("%s->%d", addr, targetPort)
+	if key == proxyKey && proxyListener != nil {
+		return
+	}
+	// 先关本地空控制器与旧代理，再绑代理监听
+	retryGen++
+	currentCfgKey = ""
+	lastCfg = nil
+	for _, l := range []net.Listener{httpListener, tlsListener, unixListener, pipeListener} {
+		if l != nil {
+			_ = l.Close()
+		}
+	}
+	httpListener, tlsListener, unixListener, pipeListener = nil, nil, nil, nil
+	for _, srv := range []*http.Server{httpServer, tlsServer, unixServer, pipeServer} {
+		if srv != nil {
+			_ = srv.Close()
+		}
+	}
+	httpServer, tlsServer, unixServer, pipeServer = nil, nil, nil, nil
+	stopProxyLocked()
+	target := &url.URL{Scheme: "http", Host: fmt.Sprintf("127.0.0.1:%d", targetPort)}
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	proxy.ErrorHandler = func(w stdhttp.ResponseWriter, r *stdhttp.Request, err error) {
+		log.Warnln("v18 panel proxy error %s %s: %s", r.Method, r.URL.Path, err)
+		w.WriteHeader(stdhttp.StatusBadGateway)
+		_, _ = w.Write([]byte("extension controller unavailable"))
+	}
+	lc := inbound.NewListenConfig()
+	l, err := listenWithRetry(lc, "tcp", addr)
+	if err != nil {
+		log.Errorln("v18 panel proxy listen error %s: %s", addr, err)
+		return
+	}
+	srv := &stdhttp.Server{Handler: proxy}
+	proxyListener = l
+	proxyServer = srv
+	proxyKey = key
+	log.Infoln("v18 panel proxy listening at %s -> %s", addr, target.Host)
+	go func() {
+		_ = srv.Serve(l)
+		serverMu.Lock()
+		if proxyListener == l {
+			proxyListener = nil
+			proxyServer = nil
+			proxyKey = ""
+		}
+		serverMu.Unlock()
+	}()
+}
+
 func ReCreateServer(cfg *Config) {
 	// v17: 同步执行。异步时 setupConfig 的 ReCreate 与让出端口的 StopServer
 	// 顺序不保证，主进程可能在 Stop 后又抢绑空控制器。
@@ -116,6 +197,7 @@ func ReCreateServer(cfg *Config) {
 		currentCfgKey = key
 		lastCfg = cfg
 		retryGen++
+		stopProxyLocked()
 		start(cfg)
 		startTLS(cfg)
 		startUnix(cfg)
@@ -148,6 +230,7 @@ func StopServer() {
 			}
 		}
 		httpServer, tlsServer, unixServer, pipeServer = nil, nil, nil, nil
+		stopProxyLocked()
 		log.Infoln("External controller stopped (yielded to extension kernel)")
 	}()
 }

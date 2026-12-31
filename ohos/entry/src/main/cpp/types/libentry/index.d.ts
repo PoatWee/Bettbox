@@ -9,3 +9,10 @@
  * @returns 0 表示成功；负数为 -errno（如 -13 EACCES / -2 ENOENT / -111 ECONNREFUSED）
  */
 export const sendTunFd: (sockPath: string, fd: number, timeoutMs?: number) => number;
+
+/** 二期：扩展进程内启动 Go 内核。init/state/setup 为 JSON 字符串，rpcSockPath 为抽象 socket 名。0 成功。 */
+export const coreStart: (initJson: string, stateJson: string, setupJson: string, rpcSockPath: string) => number;
+/** 二期：TUN fd 本地直达扩展内内核。0 成功。 */
+export const coreStartTun: (fd: number) => number;
+/** 二期：停扩展内 TUN 与 RPC。 */
+export const coreStop: () => number;

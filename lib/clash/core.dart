@@ -191,7 +191,10 @@ class ClashCore {
       return await (clashInterface as AndroidClashInterface).getRunTime();
     }
     try {
-      return await clashInterface.getRunTime();
+      if (clashInterface is ClashOhosRemote) {
+        return await (clashInterface as ClashOhosRemote).getRunTime();
+      }
+      return null;
     } catch (_) {
       return null;
     }

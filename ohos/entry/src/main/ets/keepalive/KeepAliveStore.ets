@@ -16,6 +16,11 @@ const HEARTBEAT_FILE = 'bettboxxx_keepalive_heartbeat.json';
  * 隔离 SELinux 域，未必能读此文件，扩展所需 payload 仍经 want 下发，
  * 快照主要供替身探活接管与冷启动恢复 hidden。
  */
+interface HeartbeatState {
+  surrogateHeartbeatAt: number;
+  anchorUp: boolean;
+}
+
 export interface KeepAliveSnapshot {
   runState: string; // 'RUNNING' | 'STOPPED'
   excludeFromRecents: boolean;
@@ -99,7 +104,7 @@ export class KeepAliveStore {
     }
   }
 
-  private static readHeartbeat(): { surrogateHeartbeatAt: number, anchorUp: boolean } {
+  private static readHeartbeat(): HeartbeatState {
     try {
       const path = `${KeepAliveStore.dir}/${HEARTBEAT_FILE}`;
       const file = fs.openSync(path, fs.OpenMode.READ_ONLY);
@@ -108,10 +113,10 @@ export class KeepAliveStore {
         const buf = new ArrayBuffer(stat.size);
         fs.readSync(file.fd, buf, { offset: 0, length: stat.size });
         const parsed = JSON.parse(new util.TextDecoder('utf-8')
-          .decodeToString(new Uint8Array(buf))) as Record<string, Object>;
+          .decodeToString(new Uint8Array(buf))) as HeartbeatState;
         return {
-          surrogateHeartbeatAt: (parsed['surrogateHeartbeatAt'] as number) ?? 0,
-          anchorUp: (parsed['anchorUp'] as boolean) ?? false
+          surrogateHeartbeatAt: parsed.surrogateHeartbeatAt ?? 0,
+          anchorUp: parsed.anchorUp ?? false
         };
       } finally { fs.closeSync(file); }
     } catch (e) {

@@ -107,6 +107,7 @@ const (
 	getCountryCodeMethod                 Method = "getCountryCode"
 	getMemoryMethod                      Method = "getMemory"
 	updateGeoDataMethod                  Method = "updateGeoData"
+	getGeoDataInfoMethod                 Method = "getGeoDataInfo"
 	updateExternalProviderMethod         Method = "updateExternalProvider"
 	sideLoadExternalProviderMethod       Method = "sideLoadExternalProvider"
 	startLogMethod                       Method = "startLog"

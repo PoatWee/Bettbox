@@ -1,0 +1,117 @@
+import { fileIo as fs } from '@kit.CoreFileKit';
+import { hilog } from '@kit.PerformanceAnalysisKit';
+
+const DOMAIN = 0x0001;
+const TAG = 'KeepAliveStore';
+const STORE_FILE = 'bettboxxx_keepalive_state.json';
+
+/**
+ * 保活状态快照（二期一期机制，借鉴 1.20.3 KeepAliveStore 设计自写）。
+ *
+ * 此前全部状态是进程内静态变量：主进程被划掉杀掉后，替身不知道
+ * 「之前 VPN 是开的、配置是什么、hidden 开没开」，无人能接管重建。
+ * 快照落盘到应用 filesDir，主进程/替身同应用可读；VPN 扩展处于
+ * 隔离 SELinux 域，未必能读此文件，扩展所需 payload 仍经 want 下发，
+ * 快照主要供替身探活接管与冷启动恢复 hidden。
+ */
+export interface KeepAliveSnapshot {
+  runState: string; // 'RUNNING' | 'STOPPED'
+  excludeFromRecents: boolean;
+  externalController: string;
+  vpnConfig: string;
+  corePayload: string;
+  sessionId: string;
+  surrogateHeartbeatAt: number;
+  updatedAt: number;
+}
+
+function emptySnapshot(): KeepAliveSnapshot {
+  return {
+    runState: 'STOPPED',
+    excludeFromRecents: false,
+    externalController: '',
+    vpnConfig: '',
+    corePayload: '',
+    sessionId: '',
+    surrogateHeartbeatAt: 0,
+    updatedAt: 0
+  };
+}
+
+export class KeepAliveStore {
+  private static dir: string = '';
+
+  static init(filesDir: string): void {
+    if (filesDir && filesDir.length > 0) {
+      KeepAliveStore.dir = filesDir;
+    }
+  }
+
+  private static path(): string {
+    return `${KeepAliveStore.dir}/${STORE_FILE}`;
+  }
+
+  static read(): KeepAliveSnapshot {
+    if (!KeepAliveStore.dir) {
+      return emptySnapshot();
+    }
+    try {
+      const file = fs.openSync(KeepAliveStore.path(), fs.OpenMode.READ_ONLY);
+      try {
+        const stat = fs.statSync(KeepAliveStore.path());
+        const buf = new ArrayBuffer(stat.size);
+        fs.readSync(file.fd, buf, { offset: 0, length: stat.size });
+        const text = String.fromCharCode(...new Uint8Array(buf));
+        const parsed = JSON.parse(decodeURIComponent(escape(text))) as KeepAliveSnapshot;
+        const snap = emptySnapshot();
+        snap.runState = parsed.runState ?? snap.runState;
+        snap.excludeFromRecents = parsed.excludeFromRecents ?? false;
+        snap.externalController = parsed.externalController ?? '';
+        snap.vpnConfig = parsed.vpnConfig ?? '';
+        snap.corePayload = parsed.corePayload ?? '';
+        snap.sessionId = parsed.sessionId ?? '';
+        snap.surrogateHeartbeatAt = parsed.surrogateHeartbeatAt ?? 0;
+        snap.updatedAt = parsed.updatedAt ?? 0;
+        return snap;
+      } finally {
+        fs.closeSync(file);
+      }
+    } catch (e) {
+      return emptySnapshot();
+    }
+  }
+
+  static write(patch: Partial<KeepAliveSnapshot>): void {
+    if (!KeepAliveStore.dir) {
+      return;
+    }
+    try {
+      const snap = KeepAliveStore.read();
+      if (patch.runState !== undefined) snap.runState = patch.runState;
+      if (patch.excludeFromRecents !== undefined) snap.excludeFromRecents = patch.excludeFromRecents;
+      if (patch.externalController !== undefined) snap.externalController = patch.externalController;
+      if (patch.vpnConfig !== undefined) snap.vpnConfig = patch.vpnConfig;
+      if (patch.corePayload !== undefined) snap.corePayload = patch.corePayload;
+      if (patch.sessionId !== undefined) snap.sessionId = patch.sessionId;
+      if (patch.surrogateHeartbeatAt !== undefined) snap.surrogateHeartbeatAt = patch.surrogateHeartbeatAt;
+      snap.updatedAt = Date.now();
+      const text = JSON.stringify(snap);
+      const bytes = new Uint8Array(unescape(encodeURIComponent(text)).split('').map((c: string) => c.charCodeAt(0)));
+      const file = fs.openSync(KeepAliveStore.path(),
+        fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
+      try {
+        fs.writeSync(file.fd, bytes.buffer);
+      } finally {
+        fs.closeSync(file);
+      }
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'write snapshot failed: %{public}s', JSON.stringify(e));
+    }
+  }
+
+  /** 替身真实存活：心跳 15 秒内新鲜才算活，替代跨进程不可靠的静态标记 */
+  static surrogateAlive(): boolean {
+    const snap = KeepAliveStore.read();
+    return snap.surrogateHeartbeatAt > 0 && Date.now() - snap.surrogateHeartbeatAt < 15000;
+  }
+}

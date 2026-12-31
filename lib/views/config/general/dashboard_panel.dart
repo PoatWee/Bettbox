@@ -38,12 +38,11 @@ Future<void> openDashboardPanel(WidgetRef ref) async {
   };
   final scheme = https ? 'https' : 'http';
   final uri = switch (panel) {
-    DashboardPanel.zashboard =>
-      secret.isEmpty
-          ? Uri.parse('http://127.0.0.1:$port/ui/')
-          : Uri.parse(
-              'http://127.0.0.1:$port/ui/#/setup?${Uri(queryParameters: query).query}',
-            ),
+    // v16: 始终带 setup 参数，覆盖 Zashboard 本地存的旧后端地址，
+    // 否则面板打开了却连旧后端看不到连接
+    DashboardPanel.zashboard => Uri.parse(
+      'http://127.0.0.1:$port/ui/#/setup?${Uri(queryParameters: query).query}',
+    ),
     DashboardPanel.metacubexd => Uri.parse(
       '$scheme://d.metacubex.one/#/setup?${Uri(queryParameters: {...query, 'http': '1'}).query}',
     ),

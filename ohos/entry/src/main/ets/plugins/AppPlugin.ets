@@ -6,7 +6,8 @@ import {
   MethodChannel,
   MethodResult
 } from '@ohos/flutter_ohos';
-import { common, bundleManager, wantAgent, abilityManager } from '@kit.AbilityKit';
+import { common, bundleManager, wantAgent } from '@kit.AbilityKit';
+import abilityManager from '@ohos.app.ability.abilityManager';
 import Want from '@ohos.app.ability.Want';
 import { scanBarcode, scanCore } from '@kit.ScanKit';
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';

@@ -119,8 +119,29 @@ export default class KeepAliveAbility extends UIAbility {
       actionFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG]
     };
     const agent = await wantAgent.getWantAgent(wantInfo);
-    const notification = await backgroundTaskManager.startBackgroundRunning(
-      this.context, ['taskKeeping'], agent);
+    // taskKeeping 申请在个别机型会长时间挂住（AppPlugin 侧实测），
+    // 裸 await 会静默无任务；3 秒超时后重试，最多 3 次。
+    let notification: backgroundTaskManager.ContinuousTaskNotification | null = null;
+    let lastErr: Error | null = null;
+    for (let i = 0; i < 3; i++) {
+      try {
+        notification = await Promise.race([
+          backgroundTaskManager.startBackgroundRunning(this.context, ['taskKeeping'], agent),
+          new Promise<never>((_, reject) => {
+            setTimeout(() => reject(new Error('startBackgroundRunning timeout')), 3000);
+          })
+        ]);
+        lastErr = null;
+        break;
+      } catch (err) {
+        lastErr = err as Error;
+        hilog.warn(DOMAIN, TAG, 'apply long task attempt %{public}d failed: %{public}s',
+          i + 1, JSON.stringify(err));
+      }
+    }
+    if (lastErr) {
+      throw lastErr;
+    }
     this.reapplyBudget = 3;
     hilog.warn(DOMAIN, TAG, 'taskKeeping long task applied, notificationId=%{public}d',
       notification?.notificationId ?? -1);

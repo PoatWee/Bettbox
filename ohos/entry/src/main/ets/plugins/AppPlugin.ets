@@ -1244,6 +1244,17 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
       || AppPlugin.cardPreviewShown) {
       return;
     }
+    // v10 锚点门控（对齐 FlClash excludeState）：替身已就位不重复弹卡
+    if (this.context) {
+      KeepAliveStore.init(this.context.filesDir);
+      const snap = KeepAliveStore.read();
+      if (snap.anchorUp && KeepAliveStore.surrogateAlive()) {
+        hilog.warn(DOMAIN, TAG, 'v10 anchor already up, skip card preview');
+        AppPlugin.cardPreviewPending = false;
+        AppPlugin.cardPreviewShown = true;
+        return;
+      }
+    }
     const now = Date.now();
     if (now - AppPlugin.cardPreviewFailAt < 5000) {
       return;

@@ -1,9 +1,11 @@
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { util } from '@kit.ArkTS';
 
 const DOMAIN = 0x0001;
 const TAG = 'KeepAliveStore';
 const STORE_FILE = 'bettboxxx_keepalive_state.json';
+const HEARTBEAT_FILE = 'bettboxxx_keepalive_heartbeat.json';
 
 /**
  * 保活状态快照（二期一期机制，借鉴 1.20.3 KeepAliveStore 设计自写）。
@@ -69,8 +71,9 @@ export class KeepAliveStore {
         const stat = fs.statSync(KeepAliveStore.path());
         const buf = new ArrayBuffer(stat.size);
         fs.readSync(file.fd, buf, { offset: 0, length: stat.size });
-        const text = String.fromCharCode(...new Uint8Array(buf));
-        const parsed = JSON.parse(decodeURIComponent(escape(text))) as KeepAliveSnapshot;
+        // v11: corePayload 可达数百 KB，spread 解码会栈溢出被 catch 吞成空快照
+        const text = new util.TextDecoder('utf-8').decodeToString(new Uint8Array(buf));
+        const parsed = JSON.parse(text) as KeepAliveSnapshot;
         const snap = emptySnapshot();
         snap.runState = parsed.runState ?? snap.runState;
         snap.excludeFromRecents = parsed.excludeFromRecents ?? false;
@@ -84,6 +87,9 @@ export class KeepAliveStore {
         snap.anchorUp = parsed.anchorUp ?? false;
         snap.holder = parsed.holder ?? '';
         snap.sockPath = parsed.sockPath ?? '';
+        const hb = KeepAliveStore.readHeartbeat();
+        if (hb.surrogateHeartbeatAt > 0) snap.surrogateHeartbeatAt = hb.surrogateHeartbeatAt;
+        snap.anchorUp = hb.anchorUp;
         return snap;
       } finally {
         fs.closeSync(file);
@@ -93,8 +99,47 @@ export class KeepAliveStore {
     }
   }
 
+  private static readHeartbeat(): { surrogateHeartbeatAt: number, anchorUp: boolean } {
+    try {
+      const path = `${KeepAliveStore.dir}/${HEARTBEAT_FILE}`;
+      const file = fs.openSync(path, fs.OpenMode.READ_ONLY);
+      try {
+        const stat = fs.statSync(path);
+        const buf = new ArrayBuffer(stat.size);
+        fs.readSync(file.fd, buf, { offset: 0, length: stat.size });
+        const parsed = JSON.parse(new util.TextDecoder('utf-8')
+          .decodeToString(new Uint8Array(buf))) as Record<string, Object>;
+        return {
+          surrogateHeartbeatAt: (parsed['surrogateHeartbeatAt'] as number) ?? 0,
+          anchorUp: (parsed['anchorUp'] as boolean) ?? false
+        };
+      } finally { fs.closeSync(file); }
+    } catch (e) {
+      return { surrogateHeartbeatAt: 0, anchorUp: false };
+    }
+  }
+
   static write(patch: Partial<KeepAliveSnapshot>): void {
     if (!KeepAliveStore.dir) {
+      return;
+    }
+    // v11: 心跳/锚点单独小文件，避免每 5 秒读-改-写整份大快照与
+    // Entry 写 STARTING 竞态互相覆盖（配置被心跳旧值冲掉）。
+    const keys = Object.keys(patch);
+    const heartbeatOnly = keys.every((k: string) =>
+      k === 'surrogateHeartbeatAt' || k === 'anchorUp');
+    if (heartbeatOnly) {
+      try {
+        const cur = KeepAliveStore.readHeartbeat();
+        if (patch.surrogateHeartbeatAt !== undefined) cur.surrogateHeartbeatAt = patch.surrogateHeartbeatAt;
+        if (patch.anchorUp !== undefined) cur.anchorUp = patch.anchorUp;
+        const bytes = new util.TextEncoder().encodeInto(JSON.stringify(cur));
+        const file = fs.openSync(`${KeepAliveStore.dir}/${HEARTBEAT_FILE}`,
+          fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
+        try { fs.writeSync(file.fd, bytes.buffer); } finally { fs.closeSync(file); }
+      } catch (e) {
+        hilog.warn(DOMAIN, TAG, 'write heartbeat failed: %{public}s', JSON.stringify(e));
+      }
       return;
     }
     try {
@@ -106,12 +151,15 @@ export class KeepAliveStore {
       if (patch.corePayload !== undefined) snap.corePayload = patch.corePayload;
       if (patch.sessionId !== undefined) snap.sessionId = patch.sessionId;
       if (patch.surrogateHeartbeatAt !== undefined) snap.surrogateHeartbeatAt = patch.surrogateHeartbeatAt;
-      if (patch.anchorUp !== undefined) snap.anchorUp = patch.anchorUp;
+      if (patch.anchorUp !== undefined) {
+        snap.anchorUp = patch.anchorUp;
+        KeepAliveStore.write({ anchorUp: patch.anchorUp });
+      }
       if (patch.holder !== undefined) snap.holder = patch.holder;
       if (patch.sockPath !== undefined) snap.sockPath = patch.sockPath;
       snap.updatedAt = Date.now();
       const text = JSON.stringify(snap);
-      const bytes = new Uint8Array(unescape(encodeURIComponent(text)).split('').map((c: string) => c.charCodeAt(0)));
+      const bytes = new util.TextEncoder().encodeInto(text);
       const file = fs.openSync(KeepAliveStore.path(),
         fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
       try {

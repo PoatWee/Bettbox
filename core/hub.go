@@ -674,6 +674,27 @@ func handleGetExternalProvider(externalProviderName string) string {
 	return string(data)
 }
 
+// handleGetGeoDataInfo v15: OHOS Dart stat 时间返回 epoch，
+// Geo 文件大小/mtime 改由 core 返回（运行中内核用的那份）。
+func handleGetGeoDataInfo() string {
+	type geoInfo struct {
+		Name    string `json:"name"`
+		Size    int64  `json:"size"`
+		MtimeMs int64  `json:"mtimeMs"`
+	}
+	infos := []geoInfo{}
+	for _, name := range []string{"GeoSite.dat", "geoip.metadb", "ASN.mmdb", "BundleMRS.7z"} {
+		info := geoInfo{Name: name}
+		if st, err := os.Stat(constant.Path.Resolve(name)); err == nil {
+			info.Size = st.Size()
+			info.MtimeMs = st.ModTime().UnixMilli()
+		}
+		infos = append(infos, info)
+	}
+	data, _ := json.Marshal(infos)
+	return string(data)
+}
+
 func handleUpdateGeoData(geoType string, geoName string, fn func(value string)) {
 	go func() {
 		path := constant.Path.Resolve(geoName)
